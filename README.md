@@ -45,10 +45,9 @@ If your local PostgreSQL role or port differs, update `DATABASE_URL` in `backend
 For an existing database, run only `python -m migrate`; `schema.sql` is for a fresh
 database. The migration runner records checksums and rejects edits to applied migrations.
 
-Start the API:
+Start the API for this computer only:
 
 ```bash
-# Optional local assistant: install Ollama and run `ollama pull mistral:latest`.
 uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
@@ -60,7 +59,34 @@ npm ci
 npm run dev
 ```
 
-Run frontend checks with `npm run lint`, `npm test`, and `npm run build`.
+Run frontend checks with `npm run lint`, `npm test`, `npm run test:e2e`, and
+`npm run build`. The E2E tests use Playwright with mocked API responses and do not
+require PostgreSQL.
+
+### Open the app on a phone over local Wi-Fi
+
+The Mac can serve the app to a phone without public hosting. Keep the phone and Mac
+on the same Wi-Fi network, copy `frontend/.env.example` to `frontend/.env.local`, and
+replace the example address with the Mac's LAN address:
+
+```bash
+cd frontend
+cp .env.example .env.local
+# Set VITE_API_URL=http://YOUR_MAC_IP:8000 in .env.local
+npm run dev -- --host 0.0.0.0
+```
+
+In `backend/.env`, add the frontend LAN origin to `CORS_ORIGINS`, for example
+`http://YOUR_MAC_IP:5173`, then start the API so other devices can reach it:
+
+```bash
+cd backend
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+Find the Mac's Wi-Fi address with `ipconfig getifaddr en0`, then open
+`http://YOUR_MAC_IP:5173` in the phone browser. PostgreSQL, the API, and the Vite
+server must remain running on the Mac.
 
 ## Local application behavior
 
@@ -71,8 +97,9 @@ Run frontend checks with `npm run lint`, `npm test`, and `npm run build`.
   (or `/api/admin/token` for administrator sessions). These tokens are
   accepted by protected API routes and are not refreshable. Browser cookies work over
   local HTTP.
-- The frontend always calls the local API at `http://localhost:8000`; its WebSocket
-  connections use that same local backend.
+- The frontend API base URL is controlled by `VITE_API_URL`. It defaults to
+  `http://localhost:8000`; for phone testing, set it to the Mac's LAN address in
+  `frontend/.env.local`. WebSocket connections use the same backend host.
 - Uploaded files are stored under `backend/uploads/`. In development, phone
   verification sends a real SMS when `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and
   `TWILIO_FROM_PHONE` are configured in `backend/.env`; otherwise,
@@ -85,6 +112,18 @@ Run frontend checks with `npm run lint`, `npm test`, and `npm run build`.
 - Public registration creates student accounts only. Provision administrators through
   a trusted operator workflow; never expose database credentials or promote accounts
   through a public endpoint.
+- The Android wrapper is built with Capacitor. It is a local-network client, not a
+  standalone offline app: PostgreSQL and FastAPI must remain running on the Mac.
+
+## Features not currently implemented
+
+- TensorFlow Lite on-device category prediction is not implemented. The current
+  category suggestion uses a deterministic keyword classifier.
+- Production hosting configuration is not included. The app still needs a hosted
+  PostgreSQL database, HTTPS, production CORS/cookie settings, external storage,
+  and production email/SMS credentials.
+- Frontend end-to-end tests for login, browsing, and listing creation are not yet
+  implemented; current frontend tests cover utilities and the API client.
 
 ## Copyright
 

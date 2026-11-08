@@ -33,7 +33,7 @@ The main browser UI is the shared application in `frontend/src/WorkspaceApp.jsx`
 | [`overview.md`](overview.md) | This repository and file-navigation guide. |
 | [`PROJECT_CHECKLIST.md`](PROJECT_CHECKLIST.md) | Current implementation inventory, security actions, known gaps, and verification status. |
 | [`ERD.md`](ERD.md) | Human-readable summary of core database entities and relationships. |
-| [`feaures.md`](feaures.md) | Original feature inventory; the filename is spelled `feaures.md` in the repository. |
+| [`feaures.md`](feaures.md) | Feature inventory with implemented and absent/incomplete status. |
 | [`tools.md`](tools.md) | Short project technology/tool inventory. |
 | [`Dockerfile`](Dockerfile) | Builds and starts the Python/FastAPI API container. |
 | [`.gitignore`](.gitignore) | Excludes local environments, secrets files, generated frontend output, uploads, and other local artifacts. |
@@ -194,5 +194,12 @@ For environment variable names and placeholders, see `backend/.env.example`. The
 
 - `backend/main.py` is currently the central API module rather than a router/service package structure.
 - `frontend/src/WorkspaceApp.jsx` is the current large shared UI module; several utility files keep smaller domain-specific behaviors separate.
+- `frontend/.env.local` can set `VITE_API_URL` to the Mac's LAN address for phone
+  browser or Capacitor testing. The backend must use `--host 0.0.0.0` and allow the
+  matching frontend origin in `CORS_ORIGINS`.
+- The Android wrapper requires JDK 21 and an Android SDK. It connects to the Mac
+  backend over the local network and is not an offline application.
+- TensorFlow Lite and Crystal Reports are not part of the current implementation;
+  category suggestions use a keyword classifier and reports use in-memory PDFs/SQL.
 - `database/schema.sql` is the canonical baseline schema. Apply numbered SQL migrations to existing databases rather than rerunning the baseline schema.
 - Generated/install directories such as `frontend/node_modules/`, `frontend/dist/`, Python caches, and local virtual environments are not source inventory.

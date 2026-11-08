@@ -2,8 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { API, api } from "./api.js";
 
-test("API requests target the local backend", () => {
+test("API requests default to the local backend", () => {
   assert.equal(API, "http://localhost:8000");
+});
+
+test("asset URLs move localhost backend assets to the configured backend", async () => {
+  const { assetUrl } = await import("./api.js");
+  assert.equal(assetUrl("http://localhost:8000/uploads/photo.jpg"), "http://localhost:8000/uploads/photo.jpg");
+  assert.equal(assetUrl("/uploads/photo.jpg"), "http://localhost:8000/uploads/photo.jpg");
 });
 
 test("API requests use cookie credentials, attach CSRF tokens, and never send bearer tokens", async (t) => {

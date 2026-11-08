@@ -1,5 +1,8 @@
 {
   "appId": "com.campusxmart.app",
   "appName": "campusXmart",
-  "webDir": "dist"
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http"
+  }
 }

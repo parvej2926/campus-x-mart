@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import heroImage from "./assets/hero.png";
-import { API, api, apiFetch } from "./api.js";
+import { API, api, apiFetch, assetUrl } from "./api.js";
 import { suggestCategory } from "./categorySuggestion.js";
 import { mergeCommentList } from "./commentUtils.js";
 import { buildLocationQuery, googleMapsEmbedUrl, googleMapsSearchUrl } from "./locationUtils.js";
@@ -272,7 +272,7 @@ function AuthPage({ register, adminLogin = false, onNavigate, onSubmit, busy, no
 function ListingRow({ item, onEdit, onDelete, onUpload, language }) {
   return (
     <Localized language={language}><article className="listing-row">
-      {item.uploaded_video_url ? <video className="listing-thumb" src={item.uploaded_video_url} muted playsInline preload="metadata" aria-label={`Video for ${item.name}`} /> : item.media_url ? <img className="listing-thumb" src={item.media_url} alt="" /> : <div className="listing-thumb listing-thumb-empty" aria-hidden="true"><span>{item.category?.slice(0, 1) || "X"}</span></div>}
+      {item.uploaded_video_url ? <video className="listing-thumb" src={assetUrl(item.uploaded_video_url)} muted playsInline preload="metadata" aria-label={`Video for ${item.name}`} /> : item.media_url ? <img className="listing-thumb" src={assetUrl(item.media_url)} alt="" /> : <div className="listing-thumb listing-thumb-empty" aria-hidden="true"><span>{item.category?.slice(0, 1) || "X"}</span></div>}
       <div className="listing-main">
         <div className="listing-title-line"><h3 data-no-translate>{item.name}</h3><span className={`status-pill status-${String(item.status).toLowerCase()}`}>{item.status}</span></div>
         <p><span data-no-translate>{item.category}</span> <span aria-hidden="true">·</span> {translate(String(item.item_condition || "").replaceAll("_", " ").toLowerCase().replace("used_", "used "), language)}</p>
@@ -783,8 +783,8 @@ export default function WorkspaceApp() {
       setListing(blankListing);
       setListingMediaFiles([]);
       setEditingId(null);
-      setNotice(wasEditing ? "Your listing has been updated." : "Your listing is live.");
       navigate("/listings");
+      setNotice(wasEditing ? "Your listing has been updated." : "Your listing is live.");
     } catch (error) {
       setNotice(error.message);
     } finally {
@@ -1231,7 +1231,7 @@ export default function WorkspaceApp() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-user-mark">{user?.profile_image_url ? <img src={user.profile_image_url} alt="" /> : user?.full_name?.slice(0, 1).toUpperCase() || "S"}</div>
+          <div className="sidebar-user-mark">{user?.profile_image_url ? <img src={assetUrl(user.profile_image_url)} alt="" /> : user?.full_name?.slice(0, 1).toUpperCase() || "S"}</div>
           <div className="sidebar-user-copy"><strong>{user?.full_name || user?.username}</strong><span>{user?.email}</span></div>
           <button className="logout-button" onClick={logout} aria-label="Log out">↗</button>
         </div>
@@ -1253,7 +1253,7 @@ export default function WorkspaceApp() {
             ))}
           </nav>
           <div className="mobile-drawer-account">
-            <span className="sidebar-user-mark">{user?.profile_image_url ? <img src={user.profile_image_url} alt="" /> : user?.full_name?.slice(0, 1).toUpperCase() || "S"}</span>
+            <span className="sidebar-user-mark">{user?.profile_image_url ? <img src={assetUrl(user.profile_image_url)} alt="" /> : user?.full_name?.slice(0, 1).toUpperCase() || "S"}</span>
             <span className="mobile-drawer-user">{user?.full_name || user?.username}</span>
             <button className="mobile-menu-logout" onClick={logout}>Log out</button>
           </div>
@@ -1308,7 +1308,7 @@ export default function WorkspaceApp() {
             </div>
             <div className="product-results-meta"><span>{productTotal ? `${(productPage - 1) * PRODUCT_PAGE_SIZE + 1}–${Math.min(productPage * PRODUCT_PAGE_SIZE, productTotal)} of ${productTotal}` : "0 results"}</span><span>Products for your campus</span></div>
             {products.length ? <div className="product-grid">{products.map((product) => <article className="product-card" key={product.item_id}>
-              <div className="product-photo-wrap">{product.media_url ? <img className="product-photo" src={product.media_url} alt={product.name} loading="lazy" /> : <div className="product-photo product-photo-empty" aria-hidden="true"><span>{product.category.slice(0, 1).toUpperCase()}</span></div>}<span className="product-category" data-no-translate>{product.category}</span></div>
+              <div className="product-photo-wrap">{product.media_url ? <img className="product-photo" src={assetUrl(product.media_url)} alt={product.name} loading="lazy" /> : <div className="product-photo product-photo-empty" aria-hidden="true"><span>{product.category.slice(0, 1).toUpperCase()}</span></div>}<span className="product-category" data-no-translate>{product.category}</span></div>
               {product.uploaded_video_url && <div className="product-video-frame"><video src={product.uploaded_video_url} controls preload="metadata" playsInline aria-label={`Uploaded video for ${product.name}`} /></div>}
               {youtubeEmbedUrl(product.video_url) && <div className="product-video-frame"><iframe src={youtubeEmbedUrl(product.video_url)} title={`Video for ${product.name}`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /></div>}
               <div className="product-card-body"><div className="product-seller"><span className="seller-avatar">{product.seller.full_name.slice(0, 1).toUpperCase()}</span><span data-no-translate>{product.seller.full_name}</span></div><h2 data-no-translate>{product.name}</h2><p className="product-description" data-no-translate>{product.description}</p><div className="product-meta"><strong>{money(product.price, language)}</strong><span>{translate(product.item_condition.replaceAll("_", " ").toLowerCase().replace("used_", "used "), language)}</span></div>
@@ -1420,7 +1420,7 @@ export default function WorkspaceApp() {
           {route === "/account" && <>
             <PageHeading kicker="YOUR PROFILE" title="Account & verification" detail="Keep your contact details trusted and up to date." action={<button className="button button-outline" onClick={logout}>Sign out</button>} />
             <div className="account-grid">
-              <section className="account-summary"><div className="profile-picture-wrap"><div className="profile-mark">{user?.profile_image_url ? <img src={user.profile_image_url} alt={`${user?.full_name || user?.username}'s profile`} /> : user?.full_name?.slice(0, 1).toUpperCase() || "S"}</div><label className="button button-outline profile-picture-button">{profileImageBusy ? "Uploading…" : user?.profile_image_url ? "Change photo" : "Add profile photo"}<input className="profile-picture-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={profileImageBusy} onChange={uploadProfileImage} /></label></div><p className="eyebrow">CAMPUS MEMBER</p><h2>{user?.full_name || user?.username}</h2><p>{user?.email}</p><span className="member-since">Username <strong>@{user?.username}</strong></span></section>
+              <section className="account-summary"><div className="profile-picture-wrap"><div className="profile-mark">{user?.profile_image_url ? <img src={assetUrl(user.profile_image_url)} alt={`${user?.full_name || user?.username}'s profile`} /> : user?.full_name?.slice(0, 1).toUpperCase() || "S"}</div><label className="button button-outline profile-picture-button">{profileImageBusy ? "Uploading…" : user?.profile_image_url ? "Change photo" : "Add profile photo"}<input className="profile-picture-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={profileImageBusy} onChange={uploadProfileImage} /></label></div><p className="eyebrow">CAMPUS MEMBER</p><h2>{user?.full_name || user?.username}</h2><p>{user?.email}</p><span className="member-since">Username <strong>@{user?.username}</strong></span></section>
               <section className="verification-panel"><div className="verification-heading"><div><p className="eyebrow">ACCOUNT TRUST</p><h2>Verify a contact method</h2></div><span className={`verification-state${verified ? " verified" : ""}`}>{verified ? "Verified" : "Action needed"}</span></div><p className="verification-copy">Verify your email or phone number to build trust with other students.</p>
                 <div className="verification-methods"><div className="method-row"><span className="method-number">01</span><div><strong>Email address</strong><span>{user?.email}</span></div><span className={`method-status${user?.email_verified ? " method-done" : ""}`}>{user?.email_verified ? "Verified" : "Not verified"}</span></div><div className="method-row"><span className="method-number">02</span><div><strong>Phone number</strong><span>{user?.phone || "No phone number added"}</span></div><span className={`method-status${user?.phone_verified ? " method-done" : ""}`}>{user?.phone_verified ? "Verified" : "Not verified"}</span></div></div>
                 {!verified && <div className="verify-actions"><label className="field" htmlFor="verify-channel"><span>Send code to</span><select id="verify-channel" value={channel} onChange={(event) => { setChannel(event.target.value); setCode(""); }}><option value="EMAIL">Email</option><option value="PHONE" disabled={!user?.phone}>Phone</option></select></label><button className="button button-outline" onClick={sendCode} disabled={resendIn > 0}>{resendIn ? `Resend in ${resendIn}s` : "Send verification code"}</button></div>}

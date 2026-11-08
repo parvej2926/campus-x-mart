@@ -1,4 +1,19 @@
-export const API = "http://localhost:8000";
+export const API = (import.meta.env?.VITE_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+
+export function assetUrl(value) {
+  if (!value) return value;
+  try {
+    const url = new URL(value, API);
+    if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+      const apiUrl = new URL(API);
+      url.protocol = apiUrl.protocol;
+      url.host = apiUrl.host;
+    }
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
 
 const unsafeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const authEndpoints = new Set([
