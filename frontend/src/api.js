@@ -1,10 +1,11 @@
-export const API = (import.meta.env?.VITE_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+const configuredApi = import.meta.env?.VITE_API_URL;
+export const API = (configuredApi || (typeof window === "undefined" ? "http://localhost:8000" : "")).replace(/\/+$/, "");
 
 export function assetUrl(value) {
   if (!value) return value;
   try {
-    const url = new URL(value, API);
-    if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+    const url = new URL(value, API || window.location.origin);
+    if (API && (url.hostname === "localhost" || url.hostname === "127.0.0.1")) {
       const apiUrl = new URL(API);
       url.protocol = apiUrl.protocol;
       url.host = apiUrl.host;

@@ -97,9 +97,10 @@ server must remain running on the Mac.
   (or `/api/admin/token` for administrator sessions). These tokens are
   accepted by protected API routes and are not refreshable. Browser cookies work over
   local HTTP.
-- The frontend API base URL is controlled by `VITE_API_URL`. It defaults to
-  `http://localhost:8000`; for phone testing, set it to the Mac's LAN address in
-  `frontend/.env.local`. WebSocket connections use the same backend host.
+- During local development, leave `VITE_API_URL` empty: Vite proxies `/api`
+  requests and WebSockets to the backend on port `8000`, so localhost and LAN
+  access use the same frontend build. Set `VITE_API_URL` only when the API is
+  hosted separately or in production behind a different origin.
 - Uploaded files are stored under `backend/uploads/`. In development, phone
   verification sends a real SMS when `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and
   `TWILIO_FROM_PHONE` are configured in `backend/.env`; otherwise,

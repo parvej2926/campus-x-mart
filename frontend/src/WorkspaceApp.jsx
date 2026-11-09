@@ -1,4 +1,5 @@
 import { cloneElement, isValidElement, useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import heroImage from "./assets/hero.png";
 import { API, api, apiFetch, assetUrl } from "./api.js";
 import { suggestCategory } from "./categorySuggestion.js";
@@ -577,7 +578,7 @@ export default function WorkspaceApp() {
       try {
         const ticketResult = await api("/api/ws/ticket", "POST");
         if (!active) return;
-        const apiUrl = new URL(API);
+        const apiUrl = new URL(API || window.location.origin);
         const protocol = apiUrl.protocol === "https:" ? "wss:" : "ws:";
         const socketUrl = `${protocol}//${apiUrl.host}/api/ws/notifications?ticket=${encodeURIComponent(ticketResult.ticket)}`;
         const nextSocket = new WebSocket(socketUrl);
@@ -647,7 +648,7 @@ export default function WorkspaceApp() {
       try {
         const ticketResult = await api("/api/ws/ticket", "POST");
         if (!active) return;
-        const apiUrl = new URL(API);
+        const apiUrl = new URL(API || window.location.origin);
         const protocol = apiUrl.protocol === "https:" ? "wss:" : "ws:";
         const socketUrl = `${protocol}//${apiUrl.host}/api/ws/chat?ticket=${encodeURIComponent(ticketResult.ticket)}`;
         socket = new WebSocket(socketUrl);
@@ -1307,7 +1308,7 @@ export default function WorkspaceApp() {
               <button className="clear-filters" onClick={() => { setProductSearch(""); setProductCategory(""); setProductCondition(""); setProductMinPrice(""); setProductMaxPrice(""); setProductSort("newest"); setProductPage(1); }}>Clear</button>
             </div>
             <div className="product-results-meta"><span>{productTotal ? `${(productPage - 1) * PRODUCT_PAGE_SIZE + 1}–${Math.min(productPage * PRODUCT_PAGE_SIZE, productTotal)} of ${productTotal}` : "0 results"}</span><span>Products for your campus</span></div>
-            {products.length ? <div className="product-grid">{products.map((product) => <article className="product-card" key={product.item_id}>
+            {products.length ? <div className="product-grid">{products.map((product, index) => <motion.article className="product-card" key={product.item_id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: Math.min(index * 0.05, 0.3), ease: "easeOut" }}>
               <div className="product-photo-wrap">{product.media_url ? <img className="product-photo" src={assetUrl(product.media_url)} alt={product.name} loading="lazy" /> : <div className="product-photo product-photo-empty" aria-hidden="true"><span>{product.category.slice(0, 1).toUpperCase()}</span></div>}<span className="product-category" data-no-translate>{product.category}</span></div>
               {product.uploaded_video_url && <div className="product-video-frame"><video src={product.uploaded_video_url} controls preload="metadata" playsInline aria-label={`Uploaded video for ${product.name}`} /></div>}
               {youtubeEmbedUrl(product.video_url) && <div className="product-video-frame"><iframe src={youtubeEmbedUrl(product.video_url)} title={`Video for ${product.name}`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /></div>}
@@ -1319,7 +1320,7 @@ export default function WorkspaceApp() {
                 {openComments === product.item_id && <section className="product-comments" aria-label={`Comments on ${product.name}`}><div className="comments-list">{(commentsByItem[product.item_id] || []).length ? commentsByItem[product.item_id].map((comment) => <article className="product-comment" key={comment.comment_id}><strong data-no-translate>{comment.author.full_name}</strong><p data-no-translate>{comment.comment_text}</p></article>) : <p className="comments-empty">No comments yet. Start the conversation.</p>}</div><form className="comment-compose" onSubmit={(event) => submitProductComment(event, product.item_id)}><input aria-label={`Write a comment on ${product.name}`} placeholder="Ask a question…" value={commentDrafts[product.item_id] || ""} onChange={(event) => setCommentDrafts((current) => ({ ...current, [product.item_id]: event.target.value }))} maxLength={1000} required /><button aria-label="Post comment">↑</button></form></section>}
                 {openReviews === product.item_id && <section className="product-reviews" aria-label={`Reviews for ${product.name}`}><div className="reviews-summary"><RatingStars rating={reviewsByItem[product.item_id]?.average_rating} language={language} /><span>{reviewsByItem[product.item_id]?.average_rating ?? "No rating"} · {reviewsByItem[product.item_id]?.review_count ?? 0} reviews</span></div>{(reviewsByItem[product.item_id]?.reviews || []).length ? reviewsByItem[product.item_id].reviews.map((review) => <article className="product-review" key={review.review_id}><div><strong data-no-translate>{review.author.full_name}</strong><RatingStars rating={review.rating} language={language} /></div>{review.review_text && <p data-no-translate>{review.review_text}</p>}</article>) : <p className="comments-empty">No reviews yet.</p>}<p className="seller-rating-note">Seller rating: {reviewsByItem[product.item_id]?.seller_rating ?? "No rating yet"}</p></section>}
               </div>
-            </article>)}</div> : <section className="empty-state"><span className="empty-number">00</span><div><h3>No products found.</h3><p>Try another search, or be the first to share something with campus.</p></div><button className="button button-outline" onClick={() => navigate("/sell")}>Sell an item <span aria-hidden="true">→</span></button></section>}
+            </motion.article>)}</div> : <section className="empty-state"><span className="empty-number">00</span><div><h3>No products found.</h3><p>Try another search, or be the first to share something with campus.</p></div><button className="button button-outline" onClick={() => navigate("/sell")}>Sell an item <span aria-hidden="true">→</span></button></section>}
             {productTotal > PRODUCT_PAGE_SIZE && <nav className="product-pagination" aria-label="Product pages"><span>Page {productPage} of {Math.ceil(productTotal / PRODUCT_PAGE_SIZE)}</span><div><button className="button button-outline" disabled={productPage <= 1} onClick={() => setProductPage((page) => Math.max(1, page - 1))}>← Previous</button><button className="button button-outline" disabled={productPage >= Math.ceil(productTotal / PRODUCT_PAGE_SIZE)} onClick={() => setProductPage((page) => Math.min(Math.ceil(productTotal / PRODUCT_PAGE_SIZE), page + 1))}>Next →</button></div></nav>}
           </>}
 
