@@ -16,21 +16,25 @@ def complete_order(client, seller, buyer, item_id):
     assert completed.status_code == 200, completed.text
 
 
-def test_only_completed_buyer_can_review_and_review_updates_in_place(client, make_user, make_item):
+def test_any_authenticated_user_can_review_and_review_updates_in_place(client, make_user, make_item):
     seller = make_user(verified=True)
-    buyer = make_user(verified=True)
-    pending_buyer = make_user(verified=True)
+    reviewer = make_user()
     item_id = make_item(seller=seller)["item"]["item_id"]
 
     anonymous = client.get(f"/api/items/{item_id}/reviews")
-    pending = client.post(
-        f"/api/items/{item_id}/orders",
-        headers=pending_buyer["headers"],
-    )
-    early_review = client.put(
+    anonymous_review = client.put(
         f"/api/items/{item_id}/reviews",
-        headers=pending_buyer["headers"],
-        json={"rating": 5, "review_text": "Not completed yet."},
+        json={"rating": 5, "review_text": "A review without an order."},
+    )
+    first = client.put(
+        f"/api/items/{item_id}/reviews",
+        headers=reviewer["headers"],
+        json={"rating": 5, "review_text": "A review without an order."},
+    )
+    updated = client.put(
+        f"/api/items/{item_id}/reviews",
+        headers=reviewer["headers"],
+        json={"rating": 4, "review_text": "Updated review without an order."},
     )
     self_review = client.put(
         f"/api/items/{item_id}/reviews",
@@ -39,24 +43,11 @@ def test_only_completed_buyer_can_review_and_review_updates_in_place(client, mak
     )
 
     assert anonymous.status_code == 401
-    assert pending.status_code == 201, pending.text
-    assert early_review.status_code == 403
-    assert self_review.status_code == 403
-
-    complete_order(client, seller, buyer, item_id)
-    first = client.put(
-        f"/api/items/{item_id}/reviews",
-        headers=buyer["headers"],
-        json={"rating": 5, "review_text": "Exactly as described, thank you."},
-    )
-    updated = client.put(
-        f"/api/items/{item_id}/reviews",
-        headers=buyer["headers"],
-        json={"rating": 4, "review_text": "Good condition and easy pickup."},
-    )
-
+    assert anonymous_review.status_code == 401
     assert first.status_code == 200, first.text
     assert updated.status_code == 200, updated.text
+    assert self_review.status_code == 403
+
     reviews = client.get(f"/api/items/{item_id}/reviews", headers=seller["headers"])
     assert reviews.status_code == 200, reviews.text
     payload = reviews.json()
@@ -64,8 +55,8 @@ def test_only_completed_buyer_can_review_and_review_updates_in_place(client, mak
     assert payload["average_rating"] == 4.0
     assert payload["seller_rating"] == 4.0
     assert payload["reviews"][0]["rating"] == 4
-    assert payload["reviews"][0]["review_text"] == "Good condition and easy pickup."
-    assert payload["reviews"][0]["author"]["username"] == buyer["user"]["username"]
+    assert payload["reviews"][0]["review_text"] == "Updated review without an order."
+    assert payload["reviews"][0]["author"]["username"] == reviewer["user"]["username"]
 
 
 def test_products_include_item_and_seller_ratings(client, make_user, make_item):

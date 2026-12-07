@@ -58,13 +58,14 @@ def test_listing_video_upload_is_saved_and_returned_to_listings_and_products(
 
     seller = make_user(verified=True)
     item = make_item(seller=seller)["item"]
+    monkeypatch.setattr("main.settings.APP_ENV", "prod")
     monkeypatch.setattr("main.settings.CLOUDINARY_CLOUD_NAME", "test-cloud")
     monkeypatch.setattr("main.settings.CLOUDINARY_UPLOAD_PRESET", "test-preset")
     upload = Mock(return_value={
         "secure_url": "https://res.cloudinary.com/test-cloud/video/upload/campus-item.mp4",
         "public_id": "campus-x-mart/listings/1/campus-item",
     })
-    monkeypatch.setattr(cloudinary.uploader, "upload", upload)
+    monkeypatch.setattr(cloudinary.uploader, "unsigned_upload", upload)
 
     response = client.post(
         f"/api/listings/{item['item_id']}/media",
@@ -75,6 +76,7 @@ def test_listing_video_upload_is_saved_and_returned_to_listings_and_products(
     assert response.status_code == 201, response.text
     assert response.json()["media"]["media_type"] == "VIDEO"
     upload.assert_called_once()
+    assert upload.call_args.args[1] == "test-preset"
     assert upload.call_args.kwargs["resource_type"] == "video"
 
     listings = client.get("/api/listings/mine", headers=seller["headers"])

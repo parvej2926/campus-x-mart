@@ -1,14 +1,15 @@
-import { cloneElement, isValidElement, useEffect, useRef, useState } from "react";
+import { cloneElement, isValidElement, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import heroImage from "./assets/hero.png";
-import { API, api, apiFetch, assetUrl } from "./api.js";
-import { suggestCategory } from "./categorySuggestion.js";
+import { API, api, apiFetch, assetUrl, clearNativeAuthToken, isNativeApp, setNativeAuthToken } from "./api.js";
+import { suggestCategory, suggestCategoryByKeywords } from "./categorySuggestion.js";
 import { mergeCommentList } from "./commentUtils.js";
 import { buildLocationQuery, googleMapsEmbedUrl, googleMapsSearchUrl } from "./locationUtils.js";
 import { translate, translateNotification } from "./translations.js";
 import { youtubeEmbedUrl } from "./youtube.js";
 import "./Workspace.css";
 
+const LocationPicker = lazy(() => import("./LocationPicker.jsx"));
 const PRODUCT_PAGE_SIZE = 12;
 const blankListing = {
   name: "",
@@ -282,7 +283,7 @@ function ListingRow({ item, onEdit, onDelete, onUpload, language }) {
       <div className="listing-actions">
         <button className="button button-outline" onClick={() => onEdit(item)}>Edit</button>
         <button className="button button-text-danger" onClick={() => onDelete(item.item_id)}>Delete</button>
-        <label className="upload-link">Add media<input type="file" accept="image/*,video/mp4,video/webm,video/quicktime,.pdf,.txt,.zip" onChange={(event) => onUpload(item.item_id, event.target.files?.[0])} /></label>
+        <label className="upload-link">Add media<input type="file" accept="image/*,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp4,audio/aac,audio/webm,.pdf,.txt,.zip" onChange={(event) => onUpload(item.item_id, event.target.files?.[0])} /></label>
       </div>
     </article></Localized>
   );
@@ -317,6 +318,7 @@ export default function WorkspaceApp() {
   const [openReviews, setOpenReviews] = useState(null);
   const [reviewsByItem, setReviewsByItem] = useState({});
   const [reviewingOrder, setReviewingOrder] = useState(null);
+  const [reviewingItem, setReviewingItem] = useState(null);
   const [ratingDrafts, setRatingDrafts] = useState({});
   const [reviewDrafts, setReviewDrafts] = useState({});
   const [conversations, setConversations] = useState([]);
@@ -346,6 +348,8 @@ export default function WorkspaceApp() {
   const [assistantDraft, setAssistantDraft] = useState("");
   const [assistantBusy, setAssistantBusy] = useState(false);
   const [listing, setListing] = useState(blankListing);
+  const [categorySuggestion, setCategorySuggestion] = useState(null);
+  const [categorySuggestionStatus, setCategorySuggestionStatus] = useState("idle");
   const [editingId, setEditingId] = useState(null);
   const [listingMediaFiles, setListingMediaFiles] = useState([]);
   const [search, setSearch] = useState("");
@@ -354,6 +358,8 @@ export default function WorkspaceApp() {
   const [code, setCode] = useState("");
   const [resendIn, setResendIn] = useState(0);
   const [profileImageBusy, setProfileImageBusy] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [marketReportUrl, setMarketReportUrl] = useState("");
   const notificationIds = useRef(new Set());
   const selectedConversationRef = useRef(null);
   const assistantScrollRef = useRef(null);
@@ -368,13 +374,61 @@ export default function WorkspaceApp() {
     : protectedPaths.includes(path) ? "/login" : path;
 
   useEffect(() => {
+    if (!marketReportUrl) return undefined;
+    return () => URL.revokeObjectURL(marketReportUrl);
+  }, [marketReportUrl]);
+
+  useEffect(() => {
     selectedConversationRef.current = selectedConversation;
   }, [selectedConversation]);
+
+  useEffect(() => {
+    const itemText = `${listing.name} ${listing.description}`.trim();
+    if (!itemText) {
+      setCategorySuggestion(null);
+      setCategorySuggestionStatus("idle");
+      return undefined;
+    }
+
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setCategorySuggestionStatus("loading");
+      try {
+        const suggestion = await suggestCategory(itemText);
+        if (active) {
+          setCategorySuggestion(suggestion);
+          setCategorySuggestionStatus("ready");
+        }
+      } catch (error) {
+        console.error("TensorFlow.js category prediction failed; using keyword fallback.", error);
+        if (active) {
+          setCategorySuggestion(suggestCategoryByKeywords(itemText));
+          setCategorySuggestionStatus("error");
+        }
+      }
+    }, 200);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [listing.name, listing.description]);
 
   useEffect(() => {
     const onPopState = () => setPath(window.location.pathname);
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    const onAuthExpired = () => {
+      setUser(null);
+      setItems([]);
+      moveTo("/login", setPath);
+      setNotice("Your session expired. Please sign in again.");
+    };
+    window.addEventListener("campus-auth-expired", onAuthExpired);
+    return () => window.removeEventListener("campus-auth-expired", onAuthExpired);
   }, []);
 
   useEffect(() => {
@@ -691,6 +745,96 @@ export default function WorkspaceApp() {
   }, [user, route]);
 
   useEffect(() => {
+    if (!user || route !== "/products") return undefined;
+    let active = true;
+    let socket;
+    let reconnectTimer;
+    let reconnectDelay = 1000;
+
+    const connect = async () => {
+      try {
+        const ticketResult = await api("/api/ws/ticket", "POST");
+        if (!active) return;
+        const apiUrl = new URL(API || window.location.origin);
+        const protocol = apiUrl.protocol === "https:" ? "wss:" : "ws:";
+        const nextSocket = new WebSocket(`${protocol}//${apiUrl.host}/api/ws/marketplace?ticket=${encodeURIComponent(ticketResult.ticket)}`);
+        socket = nextSocket;
+        nextSocket.onopen = () => { reconnectDelay = 1000; };
+        nextSocket.onmessage = (event) => {
+          const payload = JSON.parse(event.data);
+          if (payload.type === "reaction") {
+            setProducts((current) => current.map((item) => item.item_id === payload.item_id
+              ? { ...item, like_count: payload.like_count, dislike_count: payload.dislike_count }
+              : item));
+          } else if (payload.type === "comment") {
+            setCommentsByItem((current) => ({
+              ...current,
+              [payload.item_id]: mergeCommentList(current[payload.item_id] || [], [payload.comment]),
+            }));
+            setProducts((current) => current.map((item) => item.item_id === payload.item_id
+              ? { ...item, comment_count: payload.comment_count }
+              : item));
+          } else if (payload.type === "review") {
+            setProducts((current) => current.map((item) => {
+              if (item.item_id === payload.item_id) {
+                return {
+                  ...item,
+                  average_rating: payload.average_rating,
+                  review_count: payload.review_count,
+                  seller_rating: payload.seller_rating,
+                };
+              }
+              return item.seller?.user_id === payload.seller_id
+                ? { ...item, seller_rating: payload.seller_rating }
+                : item;
+            }));
+            setReviewsByItem((current) => {
+              const existing = current[payload.item_id];
+              if (!existing) return current;
+
+              const reviews = [...(existing.reviews || [])];
+              const reviewIndex = reviews.findIndex((review) => review.review_id === payload.review.review_id);
+              if (reviewIndex === -1) reviews.unshift(payload.review);
+              else reviews[reviewIndex] = payload.review;
+              reviews.sort((left, right) => (right.created_at || "").localeCompare(left.created_at || ""));
+
+              return {
+                ...current,
+                [payload.item_id]: {
+                  ...existing,
+                  average_rating: payload.average_rating,
+                  review_count: payload.review_count,
+                  seller_rating: payload.seller_rating,
+                  reviews: reviews.slice(0, 100),
+                  my_review: payload.review.author.user_id === user.id
+                    ? { rating: payload.review.rating, review_text: payload.review.review_text }
+                    : existing.my_review,
+                },
+              };
+            });
+          }
+        };
+        nextSocket.onclose = () => {
+          if (!active || socket !== nextSocket) return;
+          reconnectTimer = window.setTimeout(connect, reconnectDelay);
+          reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+        };
+      } catch {
+        if (!active) return;
+        reconnectTimer = window.setTimeout(connect, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+      }
+    };
+
+    connect();
+    return () => {
+      active = false;
+      window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [user, route]);
+
+  useEffect(() => {
     if (!resendIn) return undefined;
     const timer = window.setInterval(() => setResendIn((value) => Math.max(value - 1, 0)), 1000);
     return () => window.clearInterval(timer);
@@ -714,14 +858,30 @@ export default function WorkspaceApp() {
     try {
       const isRegister = path === "/register";
       const isAdminLogin = path === "/admin/login";
-      const authPath = isRegister ? "/api/auth/register" : isAdminLogin ? "/api/admin/login" : "/api/auth/login";
-      const result = await api(authPath, "POST", values);
+      const native = isNativeApp();
+      const authPath = isRegister
+        ? "/api/auth/register"
+        : isAdminLogin
+          ? native ? "/api/admin/token" : "/api/admin/login"
+          : native ? "/api/auth/token" : "/api/auth/login";
+      let result = await api(authPath, "POST", values);
+      if (native) {
+        if (isRegister) {
+          result = await api("/api/auth/token", "POST", {
+            email: values.email,
+            password: values.password,
+          });
+        }
+        setNativeAuthToken(result.access_token);
+        result = { ...result, user: (await api("/api/auth/me")).user };
+      }
       if (isAdminLogin && (result.user.role !== "ADMIN" || result.user.admin_session !== true)) {
         throw new Error("This account does not have administrator access.");
       }
       setUser(result.user);
       navigate(isAdminLogin ? "/admin/moderation" : "/");
     } catch (error) {
+      if (isNativeApp()) clearNativeAuthToken();
       setNotice(error.message);
     } finally {
       setBusy(false);
@@ -747,11 +907,6 @@ export default function WorkspaceApp() {
 
   async function saveListing(event) {
     event.preventDefault();
-    if (!hasVerifiedContact(user)) {
-      navigate("/account");
-      setNotice("Verify your email or phone number before posting a listing.");
-      return;
-    }
     setNotice("");
     setBusy(true);
     try {
@@ -773,6 +928,8 @@ export default function WorkspaceApp() {
             ? item
             : media.media_type === "VIDEO"
               ? { ...item, uploaded_video_url: media.media_url }
+              : media.media_type === "AUDIO"
+                ? { ...item, uploaded_audio_url: media.media_url }
               : media.media_type === "IMAGE"
                 ? { ...item, media_url: media.media_url }
                 : item));
@@ -836,6 +993,18 @@ export default function WorkspaceApp() {
     }
   }
 
+  function selectLocationCoordinates(latitude, longitude) {
+    const locationName = `Map point ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+    setLocationDraft((current) => ({
+      ...current,
+      location_name: !current.location_name.trim() || current.location_name.startsWith("Map point ")
+        ? locationName
+        : current.location_name,
+      latitude: latitude.toFixed(6),
+      longitude: longitude.toFixed(6),
+    }));
+  }
+
   async function deleteListing(itemId) {
     if (!window.confirm("Delete this listing? This cannot be undone.")) return;
     try {
@@ -871,10 +1040,7 @@ export default function WorkspaceApp() {
   useEffect(() => {
     if (!openComments) return undefined;
     refreshComments(openComments);
-    const timer = window.setInterval(() => {
-      refreshComments(openComments);
-    }, 4000);
-    return () => window.clearInterval(timer);
+    return undefined;
   }, [openComments]);
 
   async function toggleProductComments(itemId) {
@@ -895,8 +1061,7 @@ export default function WorkspaceApp() {
       const result = await api(`/api/items/${itemId}/comments`, "POST", { comment_text: commentText });
       setCommentsByItem((current) => ({ ...current, [itemId]: mergeCommentList(current[itemId] || [], [result.comment]) }));
       setCommentDrafts((current) => ({ ...current, [itemId]: "" }));
-      setProducts((current) => current.map((item) => item.item_id === itemId ? { ...item, comment_count: item.comment_count + 1 } : item));
-      await refreshComments(itemId);
+      setProducts((current) => current.map((item) => item.item_id === itemId ? { ...item, comment_count: result.comment_count } : item));
     } catch (error) {
       setNotice(error.message);
     }
@@ -972,19 +1137,35 @@ export default function WorkspaceApp() {
     }
   }
 
-  async function submitOrderReview(event, order) {
+  async function startProductReview(itemId) {
+    try {
+      const result = await loadItemReviews(itemId);
+      setRatingDrafts((current) => ({ ...current, [itemId]: result.my_review?.rating || 5 }));
+      setReviewDrafts((current) => ({ ...current, [itemId]: result.my_review?.review_text || "" }));
+      setReviewingItem(itemId);
+    } catch (error) {
+      setNotice(error.message);
+    }
+  }
+
+  async function submitReview(event, itemId) {
     event.preventDefault();
     try {
-      await api(`/api/items/${order.item_id}/reviews`, "PUT", {
-        rating: ratingDrafts[order.item_id] || 5,
-        review_text: reviewDrafts[order.item_id] || null,
+      await api(`/api/items/${itemId}/reviews`, "PUT", {
+        rating: ratingDrafts[itemId] || 5,
+        review_text: reviewDrafts[itemId] || null,
       });
-      await loadItemReviews(order.item_id);
+      await loadItemReviews(itemId);
       setReviewingOrder(null);
+      setReviewingItem(null);
       setNotice("Your review has been saved.");
     } catch (error) {
       setNotice(error.message);
     }
+  }
+
+  async function submitOrderReview(event, order) {
+    await submitReview(event, order.item_id);
   }
 
   function openConversationWith(peer) {
@@ -1112,11 +1293,6 @@ export default function WorkspaceApp() {
 
   async function uploadMedia(itemId, file) {
     if (!file) return;
-    if (!hasVerifiedContact(user)) {
-      navigate("/account");
-      setNotice("Verify your email or phone number before adding listing media.");
-      return;
-    }
     const formData = new FormData();
     formData.append("file", file);
     try {
@@ -1129,11 +1305,17 @@ export default function WorkspaceApp() {
       setItems((current) => current.map((item) => item.item_id === itemId
         ? result.media.media_type === "VIDEO"
           ? { ...item, uploaded_video_url: result.media.media_url }
-          : result.media.media_type === "IMAGE"
-            ? { ...item, media_url: result.media.media_url }
-            : item
+          : result.media.media_type === "AUDIO"
+            ? { ...item, uploaded_audio_url: result.media.media_url }
+            : result.media.media_type === "IMAGE"
+              ? { ...item, media_url: result.media.media_url }
+              : item
         : item));
-      setNotice(result.media.media_type === "VIDEO" ? "Video added to your listing." : "Photo added to your listing.");
+      setNotice(result.media.media_type === "VIDEO"
+        ? "Video added to your listing."
+        : result.media.media_type === "AUDIO"
+          ? "Audio added to your listing."
+          : "Photo added to your listing.");
     } catch (error) {
       setNotice(error.message);
     }
@@ -1185,9 +1367,36 @@ export default function WorkspaceApp() {
     }
   }
 
+  async function generateMarketReport() {
+    setReportBusy(true);
+    try {
+      const response = await apiFetch("/api/reports/download");
+      if (!response.ok) {
+        let message = `Report generation failed (${response.status}).`;
+        try {
+          const result = await response.json();
+          if (typeof result.detail === "string") message = result.detail;
+        } catch {
+          message = `Report generation failed (${response.status}).`;
+        }
+        throw new Error(message);
+      }
+
+      const reportBlob = await response.blob();
+      if (!reportBlob.size) throw new Error("The generated report is empty.");
+      setMarketReportUrl(URL.createObjectURL(reportBlob));
+      setNotice("Market report generated. Preview is ready below.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not generate the market report.");
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
   async function logout() {
     try {
-      await api("/api/auth/logout", "POST");
+      if (isNativeApp()) clearNativeAuthToken();
+      else await api("/api/auth/logout", "POST");
     } catch (error) {
       setNotice(error.message);
     } finally {
@@ -1211,7 +1420,6 @@ export default function WorkspaceApp() {
   });
   const pageTitle = navigation.find((item) => item.path === route)?.label || "Overview";
   const activePeer = conversations.find((conversation) => conversation.user_id === selectedConversation) || selectedPeer;
-  const categorySuggestion = suggestCategory(`${listing.name} ${listing.description}`);
   const selectedLocation = locations.find((location) => location.location_id === Number(listing.location_id));
   const locationQuery = buildLocationQuery(selectedLocation);
   const mapEmbedUrl = locationQuery ? googleMapsEmbedUrl(selectedLocation) : "";
@@ -1290,7 +1498,7 @@ export default function WorkspaceApp() {
             <section className="stats-row" aria-label="Marketplace overview">
               <article className="stat-block stat-feature"><span className="stat-label">YOUR LISTINGS</span><strong>{items.length.toString().padStart(2, "0")}</strong><span>Everything you’ve put up for sale</span></article>
               <article className="stat-block"><span className="stat-label">AVAILABLE</span><strong>{availableCount.toString().padStart(2, "0")}</strong><span>Ready for a new owner</span></article>
-              <article className="stat-block"><span className="stat-label">ACCOUNT</span><strong className={`stat-word${verified ? " is-verified" : ""}`}>{verified ? "Verified" : "In progress"}</strong><span>{verified ? "You’re cleared to sell" : "Finish verification to sell"}</span></article>
+              <article className="stat-block"><span className="stat-label">ACCOUNT</span><strong className={`stat-word${verified ? " is-verified" : ""}`}>{verified ? "Verified" : "Optional"}</strong><span>{verified ? "Your contact is verified." : "Contact verification is optional for selling."}</span></article>
             </section>
             <div className="section-heading"><div><p className="eyebrow">A QUICK LOOK</p><h2>Recently listed</h2></div><button className="inline-link" onClick={() => navigate("/listings")}>All your listings <span aria-hidden="true">→</span></button></div>
             {items.length ? <div className="recent-list">{items.slice(0, 3).map((item) => <ListingRow key={item.item_id} item={item} onEdit={startEditing} onDelete={deleteListing} onUpload={uploadMedia} language={language} />)}</div> : <section className="empty-state"><span className="empty-number">01</span><div><h3>Your first item starts here.</h3><p>Give a useful item a second life with your campus community.</p></div><button className="button button-outline" onClick={() => navigate("/sell")}>Sell an item <span aria-hidden="true">→</span></button></section>}
@@ -1310,7 +1518,8 @@ export default function WorkspaceApp() {
             <div className="product-results-meta"><span>{productTotal ? `${(productPage - 1) * PRODUCT_PAGE_SIZE + 1}–${Math.min(productPage * PRODUCT_PAGE_SIZE, productTotal)} of ${productTotal}` : "0 results"}</span><span>Products for your campus</span></div>
             {products.length ? <div className="product-grid">{products.map((product, index) => <motion.article className="product-card" key={product.item_id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: Math.min(index * 0.05, 0.3), ease: "easeOut" }}>
               <div className="product-photo-wrap">{product.media_url ? <img className="product-photo" src={assetUrl(product.media_url)} alt={product.name} loading="lazy" /> : <div className="product-photo product-photo-empty" aria-hidden="true"><span>{product.category.slice(0, 1).toUpperCase()}</span></div>}<span className="product-category" data-no-translate>{product.category}</span></div>
-              {product.uploaded_video_url && <div className="product-video-frame"><video src={product.uploaded_video_url} controls preload="metadata" playsInline aria-label={`Uploaded video for ${product.name}`} /></div>}
+              {product.uploaded_video_url && <div className="product-video-frame"><video src={assetUrl(product.uploaded_video_url)} controls preload="metadata" playsInline aria-label={`Uploaded video for ${product.name}`} /></div>}
+              {product.uploaded_audio_url && <audio className="product-audio-player" src={assetUrl(product.uploaded_audio_url)} controls preload="metadata" aria-label={`Audio for ${product.name}`} />}
               {youtubeEmbedUrl(product.video_url) && <div className="product-video-frame"><iframe src={youtubeEmbedUrl(product.video_url)} title={`Video for ${product.name}`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /></div>}
               <div className="product-card-body"><div className="product-seller"><span className="seller-avatar">{product.seller.full_name.slice(0, 1).toUpperCase()}</span><span data-no-translate>{product.seller.full_name}</span></div><h2 data-no-translate>{product.name}</h2><p className="product-description" data-no-translate>{product.description}</p><div className="product-meta"><strong>{money(product.price, language)}</strong><span>{translate(product.item_condition.replaceAll("_", " ").toLowerCase().replace("used_", "used "), language)}</span></div>
                 {product.location && <div className="product-location"><span data-no-translate><span aria-hidden="true">⌖</span>{product.location.location_name}{product.location.campus_name ? ` · ${product.location.campus_name}` : ""}</span><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(product.location.latitude != null && product.location.longitude != null ? `${product.location.latitude},${product.location.longitude}` : [product.location.location_name, product.location.campus_name, product.location.address].filter(Boolean).join(", "))}`} target="_blank" rel="noreferrer">Map ↗</a></div>}
@@ -1318,7 +1527,17 @@ export default function WorkspaceApp() {
                 <div className="product-actions"><button className={`product-action${product.current_reaction === "LIKE" ? " product-action-liked" : ""}`} aria-label={`${product.current_reaction === "LIKE" ? "Remove like" : "Like"} ${product.name}`} aria-pressed={product.current_reaction === "LIKE"} onClick={() => toggleProductReaction(product, "LIKE")}><span aria-hidden="true">{product.current_reaction === "LIKE" ? "♥" : "♡"}</span><span>Like {product.like_count}</span></button><button className={`product-action${product.current_reaction === "DISLIKE" ? " product-action-disliked" : ""}`} aria-label={`${product.current_reaction === "DISLIKE" ? "Remove dislike" : "Dislike"} ${product.name}`} aria-pressed={product.current_reaction === "DISLIKE"} onClick={() => toggleProductReaction(product, "DISLIKE")}><span aria-hidden="true">−</span><span>Dislike {product.dislike_count}</span></button><button className="product-action" aria-expanded={openComments === product.item_id} onClick={() => toggleProductComments(product.item_id)}><span aria-hidden="true">▤</span><span>{product.comment_count} comments</span></button><button className="product-action review-toggle" aria-expanded={openReviews === product.item_id} onClick={() => toggleProductReviews(product.item_id)}><span aria-hidden="true">★</span><span>{product.review_count} reviews</span></button>{product.seller.user_id !== user?.id && <><button className="message-seller" onClick={() => openConversationWith(product.seller)}>Message seller <span aria-hidden="true">↗</span></button><button className="order-product" onClick={() => requestProductOrder(product)} disabled={product.my_order_status === "PENDING"}>{product.my_order_status === "PENDING" ? "Request sent" : "Request to buy"}</button><button className="product-action report-toggle" onClick={() => { setReportingItem(reportingItem === product.item_id ? null : product.item_id); setReportReason(""); }}>Report</button></>}</div>
                 {reportingItem === product.item_id && <form className="product-report-form" onSubmit={(event) => submitProductReport(event, product.item_id)}><label className="field" htmlFor={`report-reason-${product.item_id}`}><span>Why are you reporting this product?</span><textarea id={`report-reason-${product.item_id}`} value={reportReason} onChange={(event) => setReportReason(event.target.value)} placeholder="Describe the issue for the moderation team." minLength={5} maxLength={2000} required /></label><div><button type="button" className="button button-quiet" onClick={() => setReportingItem(null)}>Cancel</button><button className="button button-dark">Submit report</button></div></form>}
                 {openComments === product.item_id && <section className="product-comments" aria-label={`Comments on ${product.name}`}><div className="comments-list">{(commentsByItem[product.item_id] || []).length ? commentsByItem[product.item_id].map((comment) => <article className="product-comment" key={comment.comment_id}><strong data-no-translate>{comment.author.full_name}</strong><p data-no-translate>{comment.comment_text}</p></article>) : <p className="comments-empty">No comments yet. Start the conversation.</p>}</div><form className="comment-compose" onSubmit={(event) => submitProductComment(event, product.item_id)}><input aria-label={`Write a comment on ${product.name}`} placeholder="Ask a question…" value={commentDrafts[product.item_id] || ""} onChange={(event) => setCommentDrafts((current) => ({ ...current, [product.item_id]: event.target.value }))} maxLength={1000} required /><button aria-label="Post comment">↑</button></form></section>}
-                {openReviews === product.item_id && <section className="product-reviews" aria-label={`Reviews for ${product.name}`}><div className="reviews-summary"><RatingStars rating={reviewsByItem[product.item_id]?.average_rating} language={language} /><span>{reviewsByItem[product.item_id]?.average_rating ?? "No rating"} · {reviewsByItem[product.item_id]?.review_count ?? 0} reviews</span></div>{(reviewsByItem[product.item_id]?.reviews || []).length ? reviewsByItem[product.item_id].reviews.map((review) => <article className="product-review" key={review.review_id}><div><strong data-no-translate>{review.author.full_name}</strong><RatingStars rating={review.rating} language={language} /></div>{review.review_text && <p data-no-translate>{review.review_text}</p>}</article>) : <p className="comments-empty">No reviews yet.</p>}<p className="seller-rating-note">Seller rating: {reviewsByItem[product.item_id]?.seller_rating ?? "No rating yet"}</p></section>}
+                {openReviews === product.item_id && <section className="product-reviews" aria-label={`Reviews for ${product.name}`}>
+                  <div className="reviews-summary"><RatingStars rating={reviewsByItem[product.item_id]?.average_rating} language={language} /><span>{reviewsByItem[product.item_id]?.average_rating ?? "No rating"} · {reviewsByItem[product.item_id]?.review_count ?? 0} reviews</span></div>
+                  {(reviewsByItem[product.item_id]?.reviews || []).length ? reviewsByItem[product.item_id].reviews.map((review) => <article className="product-review" key={review.review_id}><div><strong data-no-translate>{review.author.full_name}</strong><RatingStars rating={review.rating} language={language} /></div>{review.review_text && <p data-no-translate>{review.review_text}</p>}</article>) : <p className="comments-empty">No reviews yet.</p>}
+                  <p className="seller-rating-note">Seller rating: {reviewsByItem[product.item_id]?.seller_rating ?? "No rating yet"}</p>
+                  {product.seller.user_id !== user?.id && <button className="button button-outline" onClick={() => startProductReview(product.item_id)}>{reviewsByItem[product.item_id]?.my_review ? "Edit review" : "Write your review"}</button>}
+                  {reviewingItem === product.item_id && <form className="order-review-form" onSubmit={(event) => submitReview(event, product.item_id)}>
+                    <div className="review-form-heading"><div><strong>Your review</strong><span>What do you think about this item?</span></div><RatingStars rating={ratingDrafts[product.item_id] || 5} onChange={(rating) => setRatingDrafts((current) => ({ ...current, [product.item_id]: rating }))} label={`Rate ${product.name}`} language={language} /></div>
+                    <textarea aria-label="Write your review" placeholder="Share helpful details about the item." value={reviewDrafts[product.item_id] || ""} onChange={(event) => setReviewDrafts((current) => ({ ...current, [product.item_id]: event.target.value }))} maxLength={1200} />
+                    <div className="review-form-actions"><span>{(reviewDrafts[product.item_id] || "").length}/1200</span><button className="button button-dark">Save review</button></div>
+                  </form>}
+                </section>}
               </div>
             </motion.article>)}</div> : <section className="empty-state"><span className="empty-number">00</span><div><h3>No products found.</h3><p>Try another search, or be the first to share something with campus.</p></div><button className="button button-outline" onClick={() => navigate("/sell")}>Sell an item <span aria-hidden="true">→</span></button></section>}
             {productTotal > PRODUCT_PAGE_SIZE && <nav className="product-pagination" aria-label="Product pages"><span>Page {productPage} of {Math.ceil(productTotal / PRODUCT_PAGE_SIZE)}</span><div><button className="button button-outline" disabled={productPage <= 1} onClick={() => setProductPage((page) => Math.max(1, page - 1))}>← Previous</button><button className="button button-outline" disabled={productPage >= Math.ceil(productTotal / PRODUCT_PAGE_SIZE)} onClick={() => setProductPage((page) => Math.min(Math.ceil(productTotal / PRODUCT_PAGE_SIZE), page + 1))}>Next →</button></div></nav>}
@@ -1389,20 +1608,20 @@ export default function WorkspaceApp() {
           </>}
 
           {route === "/sell" && <>
-            <PageHeading kicker="SELL SOMETHING USEFUL" title={editingId ? "Edit your item" : "Sell an item"} detail={verified ? "A clear description helps the right person find it." : "Verify your email or phone before posting a listing."} action={!verified && <button className="button button-dark" onClick={() => navigate("/account")}>Verify contact <span aria-hidden="true">↗</span></button>} />
+            <PageHeading kicker="SELL SOMETHING USEFUL" title={editingId ? "Edit your item" : "Sell an item"} detail="A clear description helps the right person find it." />
             <form className="listing-editor" onSubmit={saveListing}>
               <div className="editor-main">
                 <Field id="listing-name" label="What are you selling?" name="name" placeholder="e.g. Calculus textbook, barely used" value={listing.name} onChange={updateListing} required minLength={2} maxLength={150} />
                 <Field id="listing-description" label="Description" name="description" multiline placeholder="Share the details a buyer should know." value={listing.description} onChange={updateListing} required minLength={10} maxLength={5000} />
                 <div className="listing-media-field">
-                  <label className="field" htmlFor="listing-media">Photos or videos (optional)<input id="listing-media" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple onChange={(event) => setListingMediaFiles(Array.from(event.target.files || []))} /></label>
-                  <small>Add photos and MP4, WebM, or MOV videos. Videos can be up to 25 MB each; photos up to 5 MB each.</small>
+                  <label className="field" htmlFor="listing-media">Photos, audio, or video (optional)<input id="listing-media" type="file" accept="image/*,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp4,audio/aac,audio/webm" multiple onChange={(event) => setListingMediaFiles(Array.from(event.target.files || []))} /></label>
+                  <small>Add photos (5 MB max) or audio and MP4, WebM, or MOV media (25 MB max).</small>
                   {listingMediaFiles.length > 0 && <ul className="listing-media-selection">{listingMediaFiles.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`}><span>{file.name}</span><button type="button" className="inline-link" aria-label={`Remove ${file.name}`} onClick={() => setListingMediaFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}>Remove</button></li>)}</ul>}
                 </div>
                 <div className="video-url-field"><Field id="listing-video-url" label="YouTube video (optional)" name="video_url" type="url" placeholder="https://youtu.be/..." value={listing.video_url} onChange={updateListing} maxLength={500} /><small>Valid YouTube links appear as a video preview on the product card.</small></div>
                 <div className="form-row">
                   <Field id="listing-price" label="Price (BDT)" name="price" type="number" min="0" step="1" placeholder="0" value={listing.price} onChange={updateListing} required />
-                  <div className="category-suggestion-field"><Field id="listing-category" label="Category" name="category" placeholder="Books, electronics…" value={listing.category} onChange={updateListing} required minLength={2} maxLength={50} />{categorySuggestion && <div className="category-suggestion"><div><span>On-device keyword suggestion</span><strong>{categorySuggestion.category}</strong><small>Matched: {categorySuggestion.matchedKeywords.join(", ")}</small></div><button type="button" className="button button-outline" disabled={listing.category === categorySuggestion.category} onClick={() => setListing((current) => ({ ...current, category: categorySuggestion.category }))}>{listing.category === categorySuggestion.category ? "Selected" : "Use suggestion"}</button></div>}</div>
+                  <div className="category-suggestion-field"><Field id="listing-category" label="Category" name="category" placeholder="Books, electronics…" value={listing.category} onChange={updateListing} required minLength={2} maxLength={50} />{categorySuggestionStatus === "loading" && <small role="status">Analyzing item text on this device…</small>}{categorySuggestionStatus === "error" && <small role="status">TensorFlow.js is unavailable; using keyword fallback.</small>}{categorySuggestion && <div className="category-suggestion"><div><span>{categorySuggestion.source === "tensorflow-js" ? "TensorFlow.js on-device prediction" : "Keyword fallback suggestion"}</span><strong>{categorySuggestion.category}</strong>{categorySuggestion.matchedKeywords.length > 0 && <small>Matched: {categorySuggestion.matchedKeywords.join(", ")}</small>}</div><button type="button" className="button button-outline" disabled={listing.category === categorySuggestion.category} onClick={() => setListing((current) => ({ ...current, category: categorySuggestion.category }))}>{listing.category === categorySuggestion.category ? "Selected" : "Use suggestion"}</button></div>}</div>
                 </div>
                 <div className="form-row">
                   <label className="field" htmlFor="listing-condition"><span>Condition</span><select id="listing-condition" name="item_condition" value={listing.item_condition} onChange={updateListing}><option value="NEW">New</option><option value="USED_EXCELLENT">Used - excellent</option><option value="USED_GOOD">Used - good</option><option value="USED">Used</option></select></label>
@@ -1410,9 +1629,17 @@ export default function WorkspaceApp() {
                 </div>
                 <Field id="listing-available" label="Available from (optional)" name="available_from" type="date" value={listing.available_from} onChange={updateListing} />
                 <div className="location-field-row"><label className="field" htmlFor="listing-location"><span>Meetup location</span><select id="listing-location" name="location_id" value={listing.location_id} onChange={updateListing}><option value="">No location selected</option>{locations.map((location) => <option key={location.location_id} value={location.location_id}>{location.location_name}{location.campus_name ? ` · ${location.campus_name}` : ""}</option>)}</select></label><button type="button" className="button button-outline add-location-button" onClick={() => setLocationFormOpen((open) => !open)}>{locationFormOpen ? "Close" : "＋ Add location"}</button></div>
-                {locationFormOpen && <div className="location-create-form"><div className="form-row"><Field id="new-location-name" label="Location name" name="location_name" placeholder="e.g. Library entrance" value={locationDraft.location_name} onChange={(event) => setLocationDraft((current) => ({ ...current, location_name: event.target.value }))} required minLength={1} maxLength={100} /><Field id="new-location-campus" label="Campus" name="campus_name" placeholder="Campus name" value={locationDraft.campus_name} onChange={(event) => setLocationDraft((current) => ({ ...current, campus_name: event.target.value }))} maxLength={100} /></div><Field id="new-location-address" label="Address or directions" name="address" placeholder="Building, street, or meeting point" value={locationDraft.address} onChange={(event) => setLocationDraft((current) => ({ ...current, address: event.target.value }))} /><div className="form-row"><Field id="new-location-latitude" label="Latitude (optional)" name="latitude" type="number" min="-90" max="90" step="any" placeholder="23.7806" value={locationDraft.latitude} onChange={(event) => setLocationDraft((current) => ({ ...current, latitude: event.target.value }))} /><Field id="new-location-longitude" label="Longitude (optional)" name="longitude" type="number" min="-180" max="180" step="any" placeholder="90.4070" value={locationDraft.longitude} onChange={(event) => setLocationDraft((current) => ({ ...current, longitude: event.target.value }))} /></div><div className="location-create-actions"><span>Coordinates enable a precise map preview.</span><button type="button" className="button button-dark" disabled={locationBusy} onClick={createLocation}>{locationBusy ? "Adding…" : "Add to campus locations"}</button></div></div>}
+                {locationFormOpen && <div className="location-create-form">
+                  <div className="form-row"><Field id="new-location-name" label="Location name" name="location_name" placeholder="Select a map point or enter a name" value={locationDraft.location_name} onChange={(event) => setLocationDraft((current) => ({ ...current, location_name: event.target.value }))} required minLength={1} maxLength={100} /><Field id="new-location-campus" label="Campus" name="campus_name" placeholder="Campus name (optional)" value={locationDraft.campus_name} onChange={(event) => setLocationDraft((current) => ({ ...current, campus_name: event.target.value }))} maxLength={100} /></div>
+                  <Suspense fallback={<div className="location-picker-map" aria-live="polite">Loading map…</div>}>
+                    <LocationPicker latitude={locationDraft.latitude} longitude={locationDraft.longitude} onSelect={selectLocationCoordinates} language={language} />
+                  </Suspense>
+                  {locationDraft.latitude && locationDraft.longitude && <p className="location-coordinates"><span>Selected:</span> {locationDraft.latitude}, {locationDraft.longitude}</p>}
+                  <Field id="new-location-address" label="Address or directions (optional)" name="address" placeholder="Building, street, or meeting point" value={locationDraft.address} onChange={(event) => setLocationDraft((current) => ({ ...current, address: event.target.value }))} />
+                  <div className="location-create-actions"><span>{translate("A map point is selected automatically as the location name; you can rename it.", language)}</span><button type="button" className="button button-dark" disabled={locationBusy} onClick={createLocation}>{locationBusy ? "Adding…" : "Add to campus locations"}</button></div>
+                </div>}
                 {selectedLocation && <div className="map-preview"><div className="map-preview-heading"><div><strong>{selectedLocation.location_name}</strong><span>{selectedLocation.campus_name || selectedLocation.address || "Campus meetup point"}</span></div><a href={mapLinkUrl} target="_blank" rel="noreferrer">Open map ↗</a></div><iframe src={mapEmbedUrl} title={`Map for ${selectedLocation.location_name}`} loading="lazy" referrerPolicy="no-referrer-when-downgrade" /></div>}
-                <div className="editor-actions"><button type="button" className="button button-quiet" onClick={() => { setListing(blankListing); setEditingId(null); navigate("/listings"); }}>Cancel</button><button className="button button-dark" disabled={busy || !verified}>{busy ? "Saving…" : !verified ? "Verify to publish" : editingId ? "Save changes" : "Publish item"}<span aria-hidden="true">↗</span></button></div>
+                <div className="editor-actions"><button type="button" className="button button-quiet" onClick={() => { setListing(blankListing); setEditingId(null); navigate("/listings"); }}>Cancel</button><button className="button button-dark" disabled={busy}>{busy ? "Saving…" : editingId ? "Save changes" : "Publish item"}<span aria-hidden="true">↗</span></button></div>
               </div>
               <aside className="editor-note"><span className="note-mark">A good listing</span><h3>Clear beats clever.</h3><p>Use a specific title, be honest about condition, and mention any details you’d want to know as a buyer.</p><div className="note-rule" /><span className="note-small">YOUR ITEM. YOUR PRICE. YOUR CAMPUS.</span></aside>
             </form>
@@ -1426,6 +1653,13 @@ export default function WorkspaceApp() {
                 <div className="verification-methods"><div className="method-row"><span className="method-number">01</span><div><strong>Email address</strong><span>{user?.email}</span></div><span className={`method-status${user?.email_verified ? " method-done" : ""}`}>{user?.email_verified ? "Verified" : "Not verified"}</span></div><div className="method-row"><span className="method-number">02</span><div><strong>Phone number</strong><span>{user?.phone || "No phone number added"}</span></div><span className={`method-status${user?.phone_verified ? " method-done" : ""}`}>{user?.phone_verified ? "Verified" : "Not verified"}</span></div></div>
                 {!verified && <div className="verify-actions"><label className="field" htmlFor="verify-channel"><span>Send code to</span><select id="verify-channel" value={channel} onChange={(event) => { setChannel(event.target.value); setCode(""); }}><option value="EMAIL">Email</option><option value="PHONE" disabled={!user?.phone}>Phone</option></select></label><button className="button button-outline" onClick={sendCode} disabled={resendIn > 0}>{resendIn ? `Resend in ${resendIn}s` : "Send verification code"}</button></div>}
                 {!verified && <form className="code-form" onSubmit={verifyCode}><Field id="verification-code" label="Six-digit code" name="code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /><button className="button button-dark">Verify contact</button></form>}
+                {user?.admin_session && <>
+                  <div className="market-report-action">
+                    <div><p className="eyebrow">ADMIN REPORTS</p><p className="market-report-copy">Generate and preview a current marketplace report.</p></div>
+                    <button type="button" className="button button-outline" onClick={generateMarketReport} disabled={reportBusy}>{reportBusy ? "Generating report…" : "Generate market report (PDF)"}</button>
+                  </div>
+                  {marketReportUrl && <iframe className="market-report-preview" src={marketReportUrl} title="Generated market report preview" />}
+                </>}
               </section>
             </div>
           </>}

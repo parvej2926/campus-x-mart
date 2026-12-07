@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 import jwt
 import psycopg2
 import requests
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -40,7 +40,7 @@ from auth_sessions import (
     validate_csrf,
 )
 from database import close_all_connections, get_connection
-from generate_report import generate_market_report
+from generate_report import generate_crystal_report_data, generate_market_report
 from graph_schema import schema
 from llm_assistant import LLMAssistant
 from settings import settings
@@ -126,8 +126,28 @@ MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_VIDEO_UPLOAD_BYTES = 25 * 1024 * 1024
 ALLOWED_FILE_TYPES = {"application/pdf", "text/plain", "application/zip"}
 ALLOWED_VIDEO_TYPES = {"video/mp4", "video/webm", "video/quicktime"}
+ALLOWED_AUDIO_TYPES = {"audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4", "audio/aac", "audio/webm"}
+LOCAL_MEDIA_EXTENSIONS = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
+    "video/quicktime": ".mov",
+    "audio/mpeg": ".mp3",
+    "audio/ogg": ".ogg",
+    "audio/wav": ".wav",
+    "audio/mp4": ".m4a",
+    "audio/aac": ".aac",
+    "audio/webm": ".webm",
+    "application/pdf": ".pdf",
+    "text/plain": ".txt",
+    "application/zip": ".zip",
+}
 MAX_VERIFICATION_ATTEMPTS = 5
 ACTIVE_CHAT_CONNECTIONS = defaultdict(set)
+ACTIVE_MARKETPLACE_CONNECTIONS = set()
 
 
 def youtube_video_id(value: str) -> Optional[str]:
@@ -465,6 +485,7 @@ def serialize_listing(row) -> dict:
         "location_id": row[11] if len(row) > 11 else None,
         "video_url": row[12] if len(row) > 12 else None,
         "uploaded_video_url": row[13] if len(row) > 13 else None,
+        "uploaded_audio_url": row[14] if len(row) > 14 else None,
     }
 
 
@@ -498,6 +519,14 @@ async def broadcast_chat_message(message_payload: dict):
                 await websocket.send_json({"type": "message", "message": message_payload})
             except Exception:
                 ACTIVE_CHAT_CONNECTIONS.get(user_id, set()).discard(websocket)
+
+
+async def broadcast_marketplace_event(event: dict):
+    for websocket in list(ACTIVE_MARKETPLACE_CONNECTIONS):
+        try:
+            await websocket.send_json(event)
+        except Exception:
+            ACTIVE_MARKETPLACE_CONNECTIONS.discard(websocket)
 
 
 def insert_notification(cursor, user_id: int, notification_type: str, title: str, message: str, target_url: str):
@@ -661,7 +690,7 @@ def require_verified_contact(user: dict) -> None:
     if not (user.get("email_verified") or user.get("phone_verified")):
         raise HTTPException(
             status_code=403,
-            detail="Verify your email or phone number in Account & verification before posting or purchasing.",
+            detail="Verify your email or phone number in Account & verification before requesting a purchase.",
         )
 
 
@@ -900,6 +929,24 @@ def validate_image_upload(content: bytes, content_type: str) -> None:
         raise HTTPException(status_code=415, detail="Only JPEG, PNG, and WEBP images are supported.")
 
 
+def validate_audio_upload(content: bytes, content_type: str) -> None:
+    if not content:
+        raise HTTPException(status_code=400, detail="The selected file is empty.")
+    if len(content) > MAX_VIDEO_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Audio files must be 25 MB or smaller.")
+
+    signatures = {
+        "audio/mpeg": content.startswith(b"ID3") or (len(content) >= 2 and content[0] == 0xFF and content[1] & 0xE0 == 0xE0),
+        "audio/ogg": content.startswith(b"OggS"),
+        "audio/wav": len(content) >= 12 and content.startswith(b"RIFF") and content[8:12] == b"WAVE",
+        "audio/mp4": len(content) >= 12 and content[4:8] == b"ftyp",
+        "audio/aac": len(content) >= 2 and content[0] == 0xFF and content[1] & 0xF6 == 0xF0,
+        "audio/webm": content.startswith(b"\x1a\x45\xdf\xa3"),
+    }
+    if content_type not in ALLOWED_AUDIO_TYPES or not signatures.get(content_type, False):
+        raise HTTPException(status_code=415, detail="The uploaded file does not match a supported audio format.")
+
+
 async def store_image_upload(content: bytes, filename: str, content_type: str) -> dict:
     if settings.APP_ENV != "prod":
         UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
@@ -911,8 +958,33 @@ async def store_image_upload(content: bytes, filename: str, content_type: str) -
         await run_in_threadpool(safe_path.write_bytes, content)
         return {"storage": "local", "secure_url": f"http://localhost:8000/uploads/{filename}"}
 
-    if not settings.CLOUDINARY_CLOUD_NAME or not settings.CLOUDINARY_API_KEY or not settings.CLOUDINARY_API_SECRET:
+    has_signed_cloudinary_credentials = bool(
+        settings.CLOUDINARY_API_KEY and settings.CLOUDINARY_API_SECRET
+    )
+    if not settings.CLOUDINARY_CLOUD_NAME or not (
+        has_signed_cloudinary_credentials or settings.CLOUDINARY_UPLOAD_PRESET
+    ):
         raise HTTPException(status_code=503, detail="Cloud storage is not configured. Add Cloudinary credentials to backend/.env.")
+
+    if not has_signed_cloudinary_credentials:
+        try:
+            import cloudinary
+            import cloudinary.uploader
+
+            cloudinary.config(cloud_name=settings.CLOUDINARY_CLOUD_NAME, secure=True)
+            payload = await run_in_threadpool(
+                cloudinary.uploader.unsigned_upload,
+                content,
+                settings.CLOUDINARY_UPLOAD_PRESET,
+                resource_type="image",
+                folder="campus-x-mart/uploads",
+            )
+        except Exception as error:
+            raise HTTPException(status_code=502, detail="Cloud upload failed. Please try again.") from error
+        secure_url = payload.get("secure_url")
+        if not secure_url:
+            raise HTTPException(status_code=502, detail="Cloud upload failed. Please try again.")
+        return {"storage": "cloudinary", "secure_url": secure_url}
 
     timestamp = int(datetime.now(timezone.utc).timestamp())
     data = {
@@ -936,6 +1008,16 @@ async def store_image_upload(content: bytes, filename: str, content_type: str) -
     if not secure_url:
         raise HTTPException(status_code=502, detail="Cloud upload failed. Please try again.")
     return {"storage": "cloudinary", "secure_url": secure_url}
+
+
+async def store_listing_media_locally(content: bytes, content_type: str) -> dict:
+    extension = LOCAL_MEDIA_EXTENSIONS.get(content_type)
+    if extension is None:
+        raise HTTPException(status_code=415, detail="This file type cannot be stored locally.")
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{secrets.token_hex(16)}{extension}"
+    await run_in_threadpool((UPLOADS_DIR / filename).write_bytes, content)
+    return {"secure_url": f"http://localhost:8000/uploads/{filename}", "public_id": None}
 
 
 @app.post("/api/upload/image")
@@ -1012,6 +1094,29 @@ async def websocket_chat(websocket: WebSocket):
         ACTIVE_CHAT_CONNECTIONS.get(user_id, set()).discard(websocket)
         if not ACTIVE_CHAT_CONNECTIONS.get(user_id):
             ACTIVE_CHAT_CONNECTIONS.pop(user_id, None)
+
+
+@app.websocket("/api/ws/marketplace")
+async def websocket_marketplace(websocket: WebSocket):
+    ticket = websocket.query_params.get("ticket")
+    if ticket is None:
+        await websocket.close(code=1008)
+        return
+
+    user_id = await run_in_threadpool(consume_ws_ticket, ticket)
+    if user_id is None:
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
+    ACTIVE_MARKETPLACE_CONNECTIONS.add(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        return
+    finally:
+        ACTIVE_MARKETPLACE_CONNECTIONS.discard(websocket)
 
 
 @app.websocket("/api/ws/notifications")
@@ -1178,7 +1283,8 @@ def my_listings(user: dict = Depends(get_current_user)):
                      """SELECT i.item_id, i.name, i.description, i.price, i.category, i.item_condition, i.available_from, i.status, i.created_at, i.updated_at,
                          (SELECT media_url FROM item_media WHERE item_id = i.item_id AND media_type = 'IMAGE' ORDER BY sort_order, media_id LIMIT 1) AS media_url,
                          i.location_id, i.video_url,
-                         (SELECT media_url FROM item_media WHERE item_id = i.item_id AND media_type = 'VIDEO' ORDER BY sort_order, media_id LIMIT 1) AS uploaded_video_url
+                         (SELECT media_url FROM item_media WHERE item_id = i.item_id AND media_type = 'VIDEO' ORDER BY sort_order, media_id LIMIT 1) AS uploaded_video_url,
+                         (SELECT media_url FROM item_media WHERE item_id = i.item_id AND media_type = 'AUDIO' ORDER BY sort_order, media_id LIMIT 1) AS uploaded_audio_url
                    FROM items i WHERE i.seller_id = %s ORDER BY i.created_at DESC""",
                 (user["id"],),
             )
@@ -1190,7 +1296,6 @@ def my_listings(user: dict = Depends(get_current_user)):
 
 @app.post("/api/listings", status_code=status.HTTP_201_CREATED)
 def create_listing(payload: ListingRequest, user: dict = Depends(get_current_user)):
-    require_verified_contact(user)
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1215,13 +1320,13 @@ def create_listing(payload: ListingRequest, user: dict = Depends(get_current_use
 
 @app.post("/api/listings/{item_id}/media", status_code=status.HTTP_201_CREATED)
 async def upload_listing_media(item_id: int, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
-    require_verified_contact(user)
     content_type = (file.content_type or "application/octet-stream").lower()
     is_image = content_type.startswith("image/")
     is_video = content_type in ALLOWED_VIDEO_TYPES
-    if not is_image and not is_video and content_type not in ALLOWED_FILE_TYPES:
-        raise HTTPException(status_code=415, detail="Only images, MP4/WEBM/MOV videos, PDF, text, and ZIP files are supported.")
-    max_bytes = MAX_VIDEO_UPLOAD_BYTES if is_video else MAX_UPLOAD_BYTES
+    is_audio = content_type in ALLOWED_AUDIO_TYPES
+    if not is_image and not is_video and not is_audio and content_type not in ALLOWED_FILE_TYPES:
+        raise HTTPException(status_code=415, detail="Only images, audio, MP4/WEBM/MOV videos, PDF, text, and ZIP files are supported.")
+    max_bytes = MAX_VIDEO_UPLOAD_BYTES if is_video or is_audio else MAX_UPLOAD_BYTES
     content = await file.read(max_bytes + 1)
     if not content:
         raise HTTPException(status_code=400, detail="The selected file is empty.")
@@ -1236,32 +1341,54 @@ async def upload_listing_media(item_id: int, file: UploadFile = File(...), user:
         )
         if not valid_video:
             raise HTTPException(status_code=415, detail="The uploaded file does not match its video format.")
+    if is_audio:
+        validate_audio_upload(content, content_type)
 
     await run_in_threadpool(check_listing_media_access, item_id, user["id"])
 
-    if not settings.CLOUDINARY_CLOUD_NAME or (not settings.CLOUDINARY_API_SECRET and not settings.CLOUDINARY_UPLOAD_PRESET):
-        raise HTTPException(status_code=503, detail="Cloud storage is not configured. Add Cloudinary credentials to backend/.env.")
-    try:
-        import cloudinary
-        import cloudinary.uploader
-
-        cloudinary.config(
-            cloud_name=settings.CLOUDINARY_CLOUD_NAME,
-            api_key=settings.CLOUDINARY_API_KEY,
-            api_secret=settings.CLOUDINARY_API_SECRET,
-            secure=True,
+    media_type = "IMAGE" if is_image else "VIDEO" if is_video else "AUDIO" if is_audio else "FILE"
+    if settings.APP_ENV != "prod":
+        if is_image:
+            validate_image_upload(content, content_type)
+        uploaded = await store_listing_media_locally(content, content_type)
+        storage_provider = "LOCAL"
+    else:
+        has_signed_cloudinary_credentials = bool(
+            settings.CLOUDINARY_API_KEY and settings.CLOUDINARY_API_SECRET
         )
-        options = {
-            "resource_type": "image" if is_image else "video" if is_video else "raw",
-            "folder": f"campus-x-mart/listings/{item_id}",
-        }
-        if settings.CLOUDINARY_UPLOAD_PRESET:
-            options["upload_preset"] = settings.CLOUDINARY_UPLOAD_PRESET
-        uploaded = await run_in_threadpool(cloudinary.uploader.upload, content, **options)
-    except Exception as error:
-        raise HTTPException(status_code=502, detail="Cloud upload failed. Please try again.") from error
+        if not settings.CLOUDINARY_CLOUD_NAME or not (
+            has_signed_cloudinary_credentials or settings.CLOUDINARY_UPLOAD_PRESET
+        ):
+            raise HTTPException(status_code=503, detail="Cloud storage is not configured. Add Cloudinary credentials to backend/.env.")
+        try:
+            import cloudinary
+            import cloudinary.uploader
 
-    media_type = "IMAGE" if is_image else "VIDEO" if is_video else "FILE"
+            cloudinary.config(
+                cloud_name=settings.CLOUDINARY_CLOUD_NAME,
+                api_key=settings.CLOUDINARY_API_KEY,
+                api_secret=settings.CLOUDINARY_API_SECRET,
+                secure=True,
+            )
+            options = {
+                "resource_type": "image" if is_image else "video" if is_video or is_audio else "raw",
+                "folder": f"campus-x-mart/listings/{item_id}",
+            }
+            if has_signed_cloudinary_credentials and settings.CLOUDINARY_UPLOAD_PRESET:
+                options["upload_preset"] = settings.CLOUDINARY_UPLOAD_PRESET
+            if has_signed_cloudinary_credentials:
+                uploaded = await run_in_threadpool(cloudinary.uploader.upload, content, **options)
+            else:
+                uploaded = await run_in_threadpool(
+                    cloudinary.uploader.unsigned_upload,
+                    content,
+                    settings.CLOUDINARY_UPLOAD_PRESET,
+                    **options,
+                )
+        except Exception as error:
+            raise HTTPException(status_code=502, detail="Cloud upload failed. Please try again.") from error
+        storage_provider = "CLOUDINARY"
+
     return await run_in_threadpool(
         save_listing_media,
         item_id,
@@ -1269,6 +1396,7 @@ async def upload_listing_media(item_id: int, file: UploadFile = File(...), user:
         media_type,
         file.filename,
         uploaded,
+        storage_provider,
     )
 
 
@@ -1293,6 +1421,7 @@ def save_listing_media(
     media_type: str,
     filename: Optional[str],
     uploaded: dict,
+    storage_provider: str,
 ) -> dict:
     connection = get_connection()
     try:
@@ -1310,9 +1439,9 @@ def save_listing_media(
                 raise HTTPException(status_code=409, detail="This listing has reached its media limit.")
             cursor.execute(
                 """INSERT INTO item_media (item_id, media_type, storage_provider, media_url, public_id, original_filename, sort_order)
-                   VALUES (%s, %s, 'CLOUDINARY', %s, %s, %s, %s)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)
                    RETURNING media_id, media_url, media_type, original_filename""",
-                (item_id, media_type, uploaded["secure_url"], uploaded.get("public_id"), filename, sort_order),
+                (item_id, media_type, storage_provider, uploaded["secure_url"], uploaded.get("public_id"), filename, sort_order),
             )
             media = cursor.fetchone()
         connection.commit()
@@ -1323,7 +1452,6 @@ def save_listing_media(
 
 @app.put("/api/listings/{item_id}")
 def update_listing(item_id: int, payload: ListingRequest, user: dict = Depends(get_current_user)):
-    require_verified_contact(user)
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1374,7 +1502,6 @@ def me_route(request: Request):
 
 @app.post("/api/items", status_code=status.HTTP_201_CREATED)
 def create_item_route(payload: ItemCreateRequest, user: dict = Depends(get_current_user)):
-    require_verified_contact(user)
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1475,7 +1602,8 @@ def list_products(
                               i.location_id, l.location_name, l.campus_name, l.address, l.latitude, l.longitude,
                               i.video_url,
                               (SELECT COUNT(*) FROM item_reactions r WHERE r.item_id = i.item_id AND r.reaction_type = 'DISLIKE'),
-                              (SELECT media_url FROM item_media WHERE item_id = i.item_id AND media_type = 'VIDEO' ORDER BY sort_order, media_id LIMIT 1)
+                              (SELECT media_url FROM item_media WHERE item_id = i.item_id AND media_type = 'VIDEO' ORDER BY sort_order, media_id LIMIT 1),
+                              (SELECT media_url FROM item_media WHERE item_id = i.item_id AND media_type = 'AUDIO' ORDER BY sort_order, media_id LIMIT 1)
                    FROM items i
                    JOIN users u ON u.user_id = i.seller_id
                          LEFT JOIN locations l ON l.location_id = i.location_id
@@ -1528,6 +1656,7 @@ def list_products(
                 "video_url": row[27],
                 "dislike_count": row[28],
                 "uploaded_video_url": row[29],
+                "uploaded_audio_url": row[30],
             }
             for row in rows
         ],
@@ -1614,7 +1743,12 @@ def list_item_reviews(item_id: int, user: dict = Depends(get_current_user)):
 
 
 @app.put("/api/items/{item_id}/reviews")
-def upsert_item_review(item_id: int, payload: ItemReviewRequest, user: dict = Depends(get_current_user)):
+def upsert_item_review(
+    item_id: int,
+    payload: ItemReviewRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(get_current_user),
+):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1622,12 +1756,6 @@ def upsert_item_review(item_id: int, payload: ItemReviewRequest, user: dict = De
             seller_id = require_item_exists(cursor, item_id)
             if seller_id == user["id"]:
                 raise HTTPException(status_code=403, detail="You cannot review your own product.")
-            cursor.execute(
-                "SELECT 1 FROM orders WHERE item_id = %s AND buyer_id = %s AND status = 'COMPLETED' LIMIT 1",
-                (item_id, user["id"]),
-            )
-            if cursor.fetchone() is None:
-                raise HTTPException(status_code=403, detail="Only buyers with a completed order can review this product.")
             cursor.execute("SELECT 1 FROM reviews WHERE item_id = %s AND user_id = %s", (item_id, user["id"]))
             is_update = cursor.fetchone() is not None
             cursor.execute(
@@ -1647,22 +1775,38 @@ def upsert_item_review(item_id: int, payload: ItemReviewRequest, user: dict = De
         raise
     finally:
         connection.close()
-    return {
-        "review": {
-            "review_id": row[0],
-            "rating": row[1],
-            "review_text": row[2],
-            "created_at": row[3],
-            "updated_at": row[4],
-            "author": {"user_id": user["id"], "username": user["username"], "full_name": user["full_name"]},
+    review = {
+        "review_id": row[0],
+        "rating": row[1],
+        "review_text": row[2],
+        "created_at": row[3].isoformat() if row[3] is not None else None,
+        "updated_at": row[4].isoformat() if row[4] is not None else None,
+        "author": {"user_id": user["id"], "username": user["username"], "full_name": user["full_name"]},
+    }
+    background_tasks.add_task(
+        broadcast_marketplace_event,
+        {
+            "type": "review",
+            "item_id": item_id,
+            "seller_id": seller_id,
+            "review": review,
+            **summary,
         },
+    )
+    return {
+        "review": review,
         **summary,
         "created": not is_update,
     }
 
 
 @app.put("/api/items/{item_id}/reaction")
-def set_item_reaction(item_id: int, payload: ItemReactionRequest, user: dict = Depends(get_current_user)):
+def set_item_reaction(
+    item_id: int,
+    payload: ItemReactionRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(get_current_user),
+):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1680,11 +1824,24 @@ def set_item_reaction(item_id: int, payload: ItemReactionRequest, user: dict = D
         connection.commit()
     finally:
         connection.close()
+    background_tasks.add_task(
+        broadcast_marketplace_event,
+        {
+            "type": "reaction",
+            "item_id": item_id,
+            "like_count": summary["like_count"],
+            "dislike_count": summary["dislike_count"],
+        },
+    )
     return summary
 
 
 @app.delete("/api/items/{item_id}/reaction")
-def remove_item_reaction(item_id: int, user: dict = Depends(get_current_user)):
+def remove_item_reaction(
+    item_id: int,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(get_current_user),
+):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1694,6 +1851,15 @@ def remove_item_reaction(item_id: int, user: dict = Depends(get_current_user)):
         connection.commit()
     finally:
         connection.close()
+    background_tasks.add_task(
+        broadcast_marketplace_event,
+        {
+            "type": "reaction",
+            "item_id": item_id,
+            "like_count": summary["like_count"],
+            "dislike_count": summary["dislike_count"],
+        },
+    )
     return summary
 
 
@@ -1726,7 +1892,12 @@ def list_item_comments(item_id: int, user: dict = Depends(get_current_user)):
 
 
 @app.post("/api/items/{item_id}/comments", status_code=status.HTTP_201_CREATED)
-def create_item_comment(item_id: int, payload: ItemCommentRequest, user: dict = Depends(get_current_user)):
+def create_item_comment(
+    item_id: int,
+    payload: ItemCommentRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(get_current_user),
+):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1741,6 +1912,8 @@ def create_item_comment(item_id: int, payload: ItemCommentRequest, user: dict = 
                 (item_id, user["id"], payload.comment_text),
             )
             row = cursor.fetchone()
+            cursor.execute("SELECT COUNT(*) FROM item_comments WHERE item_id = %s", (item_id,))
+            comment_count = cursor.fetchone()[0]
             if item[0] != user["id"]:
                 insert_notification(cursor, item[0], "COMMENT", "New product comment", f"{user['full_name']} commented on {item[1]}.", "/products")
         connection.commit()
@@ -1749,14 +1922,17 @@ def create_item_comment(item_id: int, payload: ItemCommentRequest, user: dict = 
         raise
     finally:
         connection.close()
-    return {
-        "comment": {
-            "comment_id": row[0],
-            "comment_text": row[1],
-            "created_at": row[2],
-            "author": {"user_id": user["id"], "username": user["username"], "full_name": user["full_name"]},
-        }
+    comment = {
+        "comment_id": row[0],
+        "comment_text": row[1],
+        "created_at": row[2].isoformat() if row[2] is not None else None,
+        "author": {"user_id": user["id"], "username": user["username"], "full_name": user["full_name"]},
     }
+    background_tasks.add_task(
+        broadcast_marketplace_event,
+        {"type": "comment", "item_id": item_id, "comment": comment, "comment_count": comment_count},
+    )
+    return {"comment": comment, "comment_count": comment_count}
 
 
 def require_message_recipient(cursor, current_user_id: int, recipient_id: int) -> None:
@@ -2506,6 +2682,16 @@ def market_summary(user: dict = Depends(require_admin)):
 def market_report_download(user: dict = Depends(require_admin)):
     pdf_bytes = generate_market_report()
     return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": "attachment; filename=market_report.pdf"})
+
+
+@app.get("/api/reports/crystal-data.xml")
+def crystal_report_data_download(user: dict = Depends(require_admin)):
+    xml_bytes = generate_crystal_report_data()
+    return Response(
+        content=xml_bytes,
+        media_type="application/xml",
+        headers={"Content-Disposition": "attachment; filename=campus_x_mart_report.xml"},
+    )
 
 
 @app.post("/graphql")

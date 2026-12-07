@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1190.6pt" height="841.9pt" viewBox="0 0 1190.6 841.9">
+<title>Campus X Mart Simple Entity Relationship Diagram</title>
+<rect x="0" y="0" width="1190.6" height="841.9" fill="#f8fafc"/>
+<text x="48.0" y="42.0" font-family="Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#0f172a" text-anchor="start">Campus X Mart — Simple ER Diagram</text>
+<text x="48.0" y="64.0" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="400" fill="#475569" text-anchor="start">Core marketplace data only. Login, uploads, moderation and system tables are left out for clarity.</text>
+<rect x="50.0" y="195.9" width="255.0" height="126.0" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+<rect x="50.4" y="195.9" width="254.2" height="30.0" rx="6" fill="#dbeafe" stroke="#dbeafe"/>
+<text x="62.0" y="215.9" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#172033" text-anchor="start">Users</text>
+<text x="295.0" y="214.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="end">users</text>
+<text x="62.0" y="239.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">PK</text>
+<text x="104.0" y="239.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">user_id</text>
+<text x="62.0" y="260.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="104.0" y="260.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">username</text>
+<text x="62.0" y="281.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="104.0" y="281.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">email</text>
+<text x="62.0" y="302.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="104.0" y="302.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">phone</text>
+<rect x="468.0" y="153.9" width="255.0" height="168.0" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+<rect x="468.4" y="153.9" width="254.2" height="30.0" rx="6" fill="#dcfce7" stroke="#dcfce7"/>
+<text x="480.0" y="173.9" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#172033" text-anchor="start">Listings</text>
+<text x="713.0" y="172.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="end">items</text>
+<text x="480.0" y="197.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">PK</text>
+<text x="522.0" y="197.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">item_id</text>
+<text x="480.0" y="218.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="522.0" y="218.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">seller_id -&gt; Users</text>
+<text x="480.0" y="239.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="522.0" y="239.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">location_id -&gt; Locations</text>
+<text x="480.0" y="260.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="522.0" y="260.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">name</text>
+<text x="480.0" y="281.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="522.0" y="281.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">price</text>
+<text x="480.0" y="302.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="522.0" y="302.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">status</text>
+<rect x="886.0" y="216.9" width="255.0" height="105.0" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+<rect x="886.4" y="216.9" width="254.2" height="30.0" rx="6" fill="#dbeafe" stroke="#dbeafe"/>
+<text x="898.0" y="236.9" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#172033" text-anchor="start">Locations</text>
+<text x="1131.0" y="235.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="end">locations</text>
+<text x="898.0" y="260.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">PK</text>
+<text x="940.0" y="260.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">location_id</text>
+<text x="898.0" y="281.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="940.0" y="281.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">location_name</text>
+<text x="898.0" y="302.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="940.0" y="302.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">campus_name</text>
+<rect x="30.0" y="495.9" width="255.0" height="126.0" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+<rect x="30.4" y="495.9" width="254.2" height="30.0" rx="6" fill="#fef3c7" stroke="#fef3c7"/>
+<text x="42.0" y="515.9" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#172033" text-anchor="start">Comments</text>
+<text x="275.0" y="514.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="end">item_comments</text>
+<text x="42.0" y="539.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">PK</text>
+<text x="84.0" y="539.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">comment_id</text>
+<text x="42.0" y="560.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="84.0" y="560.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">item_id -&gt; Listings</text>
+<text x="42.0" y="581.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="84.0" y="581.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">author_id -&gt; Users</text>
+<text x="42.0" y="602.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="84.0" y="602.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">comment_text</text>
+<rect x="322.0" y="495.9" width="255.0" height="126.0" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+<rect x="322.4" y="495.9" width="254.2" height="30.0" rx="6" fill="#fef3c7" stroke="#fef3c7"/>
+<text x="334.0" y="515.9" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#172033" text-anchor="start">Reactions</text>
+<text x="567.0" y="514.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="end">item_reactions</text>
+<text x="334.0" y="539.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">PK</text>
+<text x="376.0" y="539.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">item_id + user_id</text>
+<text x="334.0" y="560.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="376.0" y="560.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">item_id -&gt; Listings</text>
+<text x="334.0" y="581.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="376.0" y="581.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">user_id -&gt; Users</text>
+<text x="334.0" y="602.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="376.0" y="602.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">reaction_type</text>
+<rect x="614.0" y="495.9" width="255.0" height="126.0" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+<rect x="614.4" y="495.9" width="254.2" height="30.0" rx="6" fill="#fef3c7" stroke="#fef3c7"/>
+<text x="626.0" y="515.9" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#172033" text-anchor="start">Reviews</text>
+<text x="859.0" y="514.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="end">reviews</text>
+<text x="626.0" y="539.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">PK</text>
+<text x="668.0" y="539.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">review_id</text>
+<text x="626.0" y="560.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="668.0" y="560.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">item_id -&gt; Listings</text>
+<text x="626.0" y="581.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="668.0" y="581.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">user_id -&gt; Users</text>
+<text x="626.0" y="602.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="668.0" y="602.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">rating (1-5)</text>
+<rect x="906.0" y="453.9" width="255.0" height="168.0" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+<rect x="906.4" y="453.9" width="254.2" height="30.0" rx="6" fill="#ede9fe" stroke="#ede9fe"/>
+<text x="918.0" y="473.9" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#172033" text-anchor="start">Orders</text>
+<text x="1151.0" y="472.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="end">orders</text>
+<text x="918.0" y="497.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">PK</text>
+<text x="960.0" y="497.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">order_id</text>
+<text x="918.0" y="518.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="960.0" y="518.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">item_id -&gt; Listings</text>
+<text x="918.0" y="539.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="960.0" y="539.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">buyer_id -&gt; Users</text>
+<text x="918.0" y="560.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="700" fill="#475569" text-anchor="start">FK</text>
+<text x="960.0" y="560.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">seller_id -&gt; Users</text>
+<text x="918.0" y="581.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="960.0" y="581.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">agreed_price</text>
+<text x="918.0" y="602.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="start"></text>
+<text x="960.0" y="602.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">status</text>
+<polyline points="305.0,258.9 468.0,237.9" fill="none" stroke="#64748b" stroke-width="1.2"/>
+<polygon points="468.0,237.9 461.5,242.0 460.6,235.6" fill="#64748b"/>
+<polyline points="886.0,269.4 723.0,237.9" fill="none" stroke="#64748b" stroke-width="1.2"/>
+<polygon points="723.0,237.9 730.5,236.1 729.3,242.4" fill="#64748b"/>
+<polyline points="490.0,321.9 157.5,495.9" fill="none" stroke="#64748b" stroke-width="1.0"/>
+<polygon points="157.5,495.9 162.2,489.8 165.2,495.5" fill="#64748b"/>
+<polyline points="550.0,321.9 449.5,495.9" fill="none" stroke="#64748b" stroke-width="1.0"/>
+<polygon points="449.5,495.9 450.2,488.2 455.8,491.4" fill="#64748b"/>
+<polyline points="640.0,321.9 741.5,495.9" fill="none" stroke="#64748b" stroke-width="1.0"/>
+<polygon points="741.5,495.9 735.2,491.5 740.7,488.2" fill="#64748b"/>
+<polyline points="700.0,321.9 1033.5,453.9" fill="none" stroke="#64748b" stroke-width="1.0"/>
+<polygon points="1033.5,453.9 1025.8,454.3 1028.2,448.3" fill="#64748b"/>
+<text x="335.0" y="252.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">seller</text>
+<text x="814.0" y="252.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">optional location</text>
+<rect x="285.8" y="392.9" width="76.0" height="15.0" rx="2" fill="#f8fafc" stroke="#f8fafc"/>
+<text x="323.8" y="403.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">comments</text>
+<rect x="461.8" y="392.9" width="76.0" height="15.0" rx="2" fill="#f8fafc" stroke="#f8fafc"/>
+<text x="499.8" y="403.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">reactions</text>
+<rect x="652.8" y="392.9" width="76.0" height="15.0" rx="2" fill="#f8fafc" stroke="#f8fafc"/>
+<text x="690.8" y="403.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">reviews</text>
+<rect x="828.8" y="371.9" width="76.0" height="15.0" rx="2" fill="#f8fafc" stroke="#f8fafc"/>
+<text x="866.8" y="382.9" font-family="Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">orders</text>
+<text x="48.0" y="677.9" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#172033" text-anchor="start">How to read the relationships</text>
+<text x="48.0" y="698.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">One user can own many listings; one location can be used by many listings.</text>
+<text x="48.0" y="716.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">A listing can have many comments, reactions, reviews and order records.</text>
+<text x="48.0" y="734.9" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="400" fill="#172033" text-anchor="start">Comments, reactions and reviews also link to a user; each order links to a buyer and a seller.</text>
+<text x="48.0" y="764.9" font-family="Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#475569" text-anchor="start">PK = primary key    FK = foreign key    Arrows show one-to-many relationships.</text>
+</svg>

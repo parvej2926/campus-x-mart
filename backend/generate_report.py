@@ -1,4 +1,5 @@
 import io
+import xml.etree.ElementTree as ET
 
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
@@ -6,7 +7,7 @@ from reportlab.pdfgen import canvas
 from database import get_connection
 
 
-def generate_market_report() -> bytes:
+def get_market_report_data() -> dict:
     connection = get_connection()
     cursor = connection.cursor()
 
@@ -31,6 +32,36 @@ def generate_market_report() -> bytes:
         cursor.close()
         connection.close()
 
+    return {
+        "total_listings": total_listings,
+        "total_users": total_users,
+        "completed_orders": completed_orders,
+        "revenue": revenue,
+        "top_categories": [
+            {"category": category, "count": count} for category, count in top_categories
+        ],
+    }
+
+
+def generate_crystal_report_data() -> bytes:
+    report_data = get_market_report_data()
+    root = ET.Element("marketReport")
+    summary = ET.SubElement(root, "summary")
+    for key in ("total_listings", "total_users", "completed_orders"):
+        ET.SubElement(summary, key).text = str(report_data[key])
+    ET.SubElement(summary, "revenue").text = f"{report_data['revenue']:.2f}"
+
+    categories = ET.SubElement(root, "topCategories")
+    for category_data in report_data["top_categories"]:
+        category = ET.SubElement(categories, "category")
+        ET.SubElement(category, "name").text = str(category_data["category"])
+        ET.SubElement(category, "listingCount").text = str(category_data["count"])
+
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def generate_market_report() -> bytes:
+    report_data = get_market_report_data()
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=A4)
     width, height = A4
@@ -41,12 +72,17 @@ def generate_market_report() -> bytes:
 
     c.setFont("Helvetica", 12)
     lines = [
-        f"- Total listings: {total_listings}",
-        f"- Registered users: {total_users}",
-        f"- Completed orders: {completed_orders}",
-        f"- Revenue from completed orders: ৳{revenue:,.2f}",
+        f"- Total listings: {report_data['total_listings']}",
+        f"- Registered users: {report_data['total_users']}",
+        f"- Completed orders: {report_data['completed_orders']}",
+        f"- Revenue from completed orders: ৳{report_data['revenue']:,.2f}",
         "- Top categories: " + (
-            ", ".join(f"{category} ({count})" for category, count in top_categories) if top_categories else "N/A"
+            ", ".join(
+                f"{item['category']} ({item['count']})"
+                for item in report_data["top_categories"]
+            )
+            if report_data["top_categories"]
+            else "N/A"
         ),
         "- Admin notes: Review item quality, verification status, and seller activity.",
     ]

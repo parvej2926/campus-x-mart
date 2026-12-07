@@ -64,6 +64,25 @@ async function mockApi(page, { authenticated = false } = {}) {
     if (url.pathname === "/api/locations" && method === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ locations: [] }) });
     }
+    if (url.pathname === "/api/locations" && method === "POST") {
+      expect(body.latitude).toBeGreaterThan(-90);
+      expect(body.longitude).toBeGreaterThan(-180);
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          location: {
+            location_id: 9,
+            location_name: body.location_name,
+            campus_name: body.campus_name,
+            address: body.address,
+            latitude: body.latitude,
+            longitude: body.longitude,
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        }),
+      });
+    }
     if (url.pathname === "/api/listings/mine" && method === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
     }
@@ -125,4 +144,20 @@ test("verified student can create a listing", async ({ page }) => {
   await page.getByLabel("Category").fill("Furniture");
   await page.getByRole("button", { name: /Publish item/i }).click();
   await expect(page.getByText("Your listing is live.")).toBeVisible({ timeout: 10_000 });
+});
+
+test("student can select a meetup location from the map", async ({ page }) => {
+  await page.route("**/tile.openstreetmap.org/**", (route) => route.abort());
+  await mockApi(page, { authenticated: true });
+  await page.goto("/sell");
+  await page.getByRole("button", { name: "＋ Add location" }).click();
+
+  const map = page.locator(".location-picker-map");
+  await expect(map).toBeVisible();
+  await map.click({ position: { x: 180, y: 120 } });
+  await expect(page.getByLabel("Location name")).toHaveValue(/^Map point /);
+  await expect(page.locator(".location-coordinates")).toContainText("Selected:");
+
+  await page.getByRole("button", { name: "Add to campus locations" }).click();
+  await expect(page.getByText("Campus location added.")).toBeVisible();
 });

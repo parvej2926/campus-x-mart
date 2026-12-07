@@ -36,42 +36,45 @@ def _set_verification(user_id, *, email=False, phone=False):
     ("path", "payload"),
     [("/api/listings", LISTING_PAYLOAD), ("/api/items", ITEM_PAYLOAD)],
 )
-def test_unverified_user_cannot_create_listing_through_either_api(client, make_user, path, payload):
+def test_unverified_user_can_create_listing_through_either_api(client, make_user, path, payload):
     user = make_user()
 
     response = client.post(path, headers=user["headers"], json=payload)
 
-    assert response.status_code == 403
-    assert "Verify your email or phone" in response.json()["detail"]
-
-
-def test_phone_verification_alone_allows_listing(client, make_user):
-    user = make_user()
-    _set_verification(user["user"]["user_id"], phone=True)
-
-    response = client.post("/api/listings", headers=user["headers"], json=LISTING_PAYLOAD)
-
     assert response.status_code == 201, response.text
 
 
-def test_unverified_user_cannot_edit_or_upload_listing(client, make_user, make_item):
-    seller = make_user(verified=True)
-    item = make_item(seller=seller)["item"]
-    _set_verification(seller["user"]["user_id"])
+def test_unverified_user_can_edit_and_upload_listing(client, make_user, make_item, monkeypatch, tmp_path):
+    user = make_user()
+    item = make_item(seller=user)["item"]
+    monkeypatch.setattr("main.settings.APP_ENV", "dev")
+    monkeypatch.setattr("main.UPLOADS_DIR", tmp_path)
 
     edited = client.put(
         f"/api/listings/{item['item_id']}",
-        headers=seller["headers"],
+        headers=user["headers"],
         json=LISTING_PAYLOAD,
     )
     uploaded = client.post(
         f"/api/listings/{item['item_id']}/media",
-        headers=seller["headers"],
-        files={"file": ("photo.jpg", b"image", "image/jpeg")},
+        headers=user["headers"],
+        files={"file": ("photo.jpg", b"\xff\xd8\xff\xe0image", "image/jpeg")},
     )
 
-    assert edited.status_code == 403
-    assert uploaded.status_code == 403
+    assert edited.status_code == 200, edited.text
+    assert uploaded.status_code == 201, uploaded.text
+    filename = uploaded.json()["media"]["media_url"].rsplit("/", 1)[-1]
+    assert (tmp_path / filename).read_bytes() == b"\xff\xd8\xff\xe0image"
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT storage_provider FROM item_media WHERE media_id = %s",
+                (uploaded.json()["media"]["media_id"],),
+            )
+            assert cursor.fetchone()[0] == "LOCAL"
+    finally:
+        connection.close()
 
 
 def test_unverified_user_cannot_request_order(client, make_user, make_item):

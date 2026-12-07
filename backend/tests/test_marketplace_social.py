@@ -69,6 +69,79 @@ def test_product_comments_persist_with_author(client, make_user, make_item):
     assert comment["author"]["username"] == buyer["user"]["username"]
 
 
+def test_marketplace_websocket_broadcasts_reactions_and_comments(client, make_user, make_item):
+    seller = make_user(verified=True)
+    actor = make_user(verified=True)
+    observer = make_user(verified=True)
+    item_id = make_item(seller=seller)["item"]["item_id"]
+    ticket = client.post("/api/ws/ticket", headers=observer["headers"]).json()["ticket"]
+
+    with client.websocket_connect(f"/api/ws/marketplace?ticket={ticket}") as websocket:
+        reaction = client.put(
+            f"/api/items/{item_id}/reaction",
+            headers=actor["headers"],
+            json={"reaction_type": "LIKE"},
+        )
+        reaction_event = websocket.receive_json()
+        assert reaction.status_code == 200
+        assert reaction_event == {
+            "type": "reaction",
+            "item_id": item_id,
+            "like_count": 1,
+            "dislike_count": 0,
+        }
+
+        comment = client.post(
+            f"/api/items/{item_id}/comments",
+            headers=actor["headers"],
+            json={"comment_text": "Is this still available?"},
+        )
+        comment_event = websocket.receive_json()
+        assert comment.status_code == 201
+        assert comment_event["type"] == "comment"
+        assert comment_event["item_id"] == item_id
+        assert comment_event["comment"] == comment.json()["comment"]
+        assert comment_event["comment_count"] == 1
+
+
+def test_marketplace_websocket_broadcasts_live_review_ratings(client, make_user, make_item):
+    seller = make_user(verified=True)
+    reviewer = make_user(verified=True)
+    observer = make_user(verified=True)
+    item_id = make_item(seller=seller)["item"]["item_id"]
+    ticket = client.post("/api/ws/ticket", headers=observer["headers"]).json()["ticket"]
+
+    with client.websocket_connect(f"/api/ws/marketplace?ticket={ticket}") as websocket:
+        first = client.put(
+            f"/api/items/{item_id}/reviews",
+            headers=reviewer["headers"],
+            json={"rating": 5, "review_text": "Excellent condition."},
+        )
+        first_event = websocket.receive_json()
+        assert first.status_code == 200, first.text
+        assert first_event == {
+            "type": "review",
+            "item_id": item_id,
+            "seller_id": seller["user"]["user_id"],
+            "review": first.json()["review"],
+            "average_rating": 5.0,
+            "review_count": 1,
+            "seller_rating": 5.0,
+        }
+
+        updated = client.put(
+            f"/api/items/{item_id}/reviews",
+            headers=reviewer["headers"],
+            json={"rating": 3, "review_text": "Updated after another look."},
+        )
+        updated_event = websocket.receive_json()
+        assert updated.status_code == 200, updated.text
+        assert updated_event["review"]["review_id"] == first_event["review"]["review_id"]
+        assert updated_event["average_rating"] == 3.0
+        assert updated_event["review_count"] == 1
+        assert updated_event["seller_rating"] == 3.0
+
+
 def test_authenticated_user_can_search_people_to_start_a_conversation(client, make_user):
     current_user = make_user(verified=True)
     first_match = make_user(verified=True)
