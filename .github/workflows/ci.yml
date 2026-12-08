@@ -9,6 +9,7 @@ on:
 jobs:
   backend-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16
@@ -44,7 +45,7 @@ jobs:
         run: ruff check --select F,E9 .
       - name: Run backend tests
         working-directory: backend
-        run: pytest -q
+        run: pytest -vv --durations=20
 
   frontend-check:
     runs-on: ubuntu-latest
