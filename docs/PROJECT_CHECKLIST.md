@@ -16,8 +16,11 @@ require an operator or additional work.
 - [x] Unique item-media order index and row-level locking for concurrent additions.
 - [x] Thread-safe PostgreSQL connection pool, request IDs, and structured request logs.
 - [x] Non-root Docker runtime, `/healthz` liveness check, and frontend Node test script.
-- [x] CI runs focused Ruff checks, backend tests, frontend lint/tests/build.
-- [x] Local phone-browser access over Wi-Fi using configurable Vite API URL and LAN CORS.
+- [x] Playwright E2E flows for sign-in, browsing, listing creation, and map location
+  selection using mocked API responses.
+- [x] CI runs focused Ruff checks, backend tests, frontend lint, Node tests, and build;
+  the Playwright E2E suite is not currently included.
+- [x] Local phone-browser access over Wi-Fi through the Vite proxy or direct API URL.
 - [x] Capacitor Android wrapper can be rebuilt as a debug APK for the local backend.
 
 ## Operator actions
@@ -33,8 +36,8 @@ require an operator or additional work.
 
 - [ ] Split `backend/main.py` into routers, services, schemas, and database modules.
 - [ ] Move all blocking database/provider work out of async request handlers.
-- [ ] Add end-to-end frontend flow tests for login, marketplace browsing, and listing
-  creation using Playwright with mocked API responses.
+- [ ] Add the existing Playwright E2E suite to CI; it currently runs locally with
+  mocked API responses and does not require PostgreSQL.
 - [ ] Audit every form and interactive view for keyboard access, focus behavior, and
   accessible error announcements.
 - [ ] Add broader PostgreSQL migration tests for every historical schema version.
@@ -43,8 +46,10 @@ require an operator or additional work.
 
 ## Not implemented or not production-ready
 
-- [ ] TensorFlow Lite on-device prediction; the current implementation is a keyword
-  classifier in `ml/category_predictor.py`.
+- [ ] TensorFlow Lite on-device prediction; the listing form currently uses a
+  TensorFlow.js browser model with a keyword fallback in
+  `frontend/src/categorySuggestion.js`. The separate Python utility in
+  `ml/category_predictor.py` is keyword-only.
 - [ ] Public production deployment; local phone access is not hosting.
 - [ ] Production HTTPS, hosted PostgreSQL, durable media storage, and production
   email/SMS provider configuration.
@@ -55,5 +60,5 @@ Run the checks from the repository root:
 
 ```bash
 cd backend && ruff check --select F,E9 . && pytest -q
-cd ../frontend && npm ci && npm run lint && npm test && npm run build
+cd ../frontend && npm ci && npm run lint && npm test && npm run test:e2e && npm run build
 ```

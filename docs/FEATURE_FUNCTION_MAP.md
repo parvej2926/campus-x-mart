@@ -31,7 +31,7 @@ are noted in the relevant feature descriptions.
 | 20 | Crystal Reports / market report | Admins can generate and preview the market PDF from Account & verification using [generateMarketReport](../frontend/src/WorkspaceApp.jsx#L1370) and the admin-only [market_report_download](../backend/main.py#L2682) endpoint. The PDF is generated with ReportLab. Crystal data export is available through [crystal_report_data_download](../backend/main.py#L2688) and [generate_crystal_report_data](../backend/generate_report.py#L46); the project does not include an SAP Crystal Reports `.rpt` file or runtime. |
 | 21 | Modern frontend framework | Main React app component: [WorkspaceApp](../frontend/src/WorkspaceApp.jsx#L292); React entry point: [main.jsx](../frontend/src/main.jsx) |
 | 22 | Containerization or CI pipeline | [Dockerfile](../Dockerfile); GitHub Actions backend/frontend checks: [ci.yml](../.github/workflows/ci.yml) |
-| 23 | Generative AI feature | Frontend chat submit: [submitAssistantQuestion](../frontend/src/WorkspaceApp.jsx#L1263); backend API: [assistant_chat](../backend/main.py#L914); provider integration/fallback: [LLMAssistant](../backend/llm_assistant.py#L28), [fallback_reply](../backend/llm_assistant.py#L20) |
+| 23 | Generative AI feature | Frontend chat submit: [submitAssistantQuestion](../frontend/src/WorkspaceApp.jsx#L1270); backend API: [assistant_chat](../backend/main.py#L914); provider integration and explicit failure handling: [LLMAssistant](../backend/llm_assistant.py#L6). Missing credentials or provider errors produce an unavailable response, not canned FAQ replies. |
 | 24 | TBD task-specific feature | The feature details have not been announced, so no implementation or function can be mapped yet. |
 
 ## Important limitations

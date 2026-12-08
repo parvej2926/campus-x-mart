@@ -912,9 +912,22 @@ def list_locations(user: dict = Depends(get_current_user)):
 @app.post("/api/assistant/chat")
 @limiter.limit("5/minute")
 def assistant_chat(request: Request, payload: AssistantChatRequest, user: dict = Depends(get_current_user)):
+    assistant = LLMAssistant()
     try:
-        return LLMAssistant().ask(payload.query)
+        return assistant.ask(payload.query)
     except (requests.RequestException, RuntimeError) as error:
+        request_logger.warning(
+            json.dumps(
+                {
+                    "request_id": request_id_context.get(),
+                    "event": "assistant_provider_failure",
+                    "provider": assistant.provider,
+                    "error_type": type(error).__name__,
+                    "reason": str(error) if isinstance(error, RuntimeError) else None,
+                },
+                separators=(",", ":"),
+            )
+        )
         raise HTTPException(status_code=502, detail="The marketplace assistant is temporarily unavailable. Please try again.") from error
 
 

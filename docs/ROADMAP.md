@@ -19,8 +19,9 @@
    database modules without changing the existing API behavior.
 2. Convert every blocking database and network operation inside async request handlers
    to threadpool execution or a compatible async client.
-3. Add PostgreSQL-backed frontend flow tests for login, browsing, and listing creation;
-   keep the existing Node tests for the shared API client and utilities.
+3. Add the existing Playwright E2E suite to CI. It covers login, browsing, listing
+   creation, and map selection with mocked API responses; CI currently runs the Node
+   tests for the shared API client and utilities, but not the E2E suite.
 4. Improve frontend accessibility and UX: keyboard/focus audits, accessible form errors,
    and consistent non-blocking notifications.
 5. Add production operator documentation and a controlled administrator-provisioning

@@ -68,27 +68,29 @@ require PostgreSQL.
 ### Open the app on a phone over local Wi-Fi
 
 The Mac can serve the app to a phone without public hosting. Keep the phone and Mac
-on the same Wi-Fi network, copy `frontend/.env.example` to `frontend/.env.local`, and
-replace the example address with the Mac's LAN address:
+on the same Wi-Fi network. The simplest setup uses Vite's proxy, so leave
+`VITE_API_URL` unset or empty:
 
 ```bash
 cd frontend
-cp .env.example .env.local
-# Set VITE_API_URL=http://YOUR_MAC_IP:8000 in .env.local
 npm run dev -- --host 0.0.0.0
 ```
 
-In `backend/.env`, add the frontend LAN origin to `CORS_ORIGINS`, for example
-`http://YOUR_MAC_IP:5173`, then start the API so other devices can reach it:
+Start the API on loopback; the Vite proxy can reach it while the phone connects
+only to the Vite server:
 
 ```bash
 cd backend
-uvicorn main:app --host 0.0.0.0 --port 8000
+uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 Find the Mac's Wi-Fi address with `ipconfig getifaddr en0`, then open
 `http://YOUR_MAC_IP:5173` in the phone browser. PostgreSQL, the API, and the Vite
-server must remain running on the Mac.
+server must remain running on the Mac. With the proxy setup, browser requests use
+the Vite origin and do not need a phone-origin entry in `CORS_ORIGINS`. If calling
+the API directly instead, set `VITE_API_URL=http://YOUR_MAC_IP:8000` in
+`frontend/.env.local`, run the API with `--host 0.0.0.0`, and add
+`http://YOUR_MAC_IP:5173` to `CORS_ORIGINS`.
 
 ## Local application behavior
 
@@ -113,10 +115,15 @@ server must remain running on the Mac.
 - Configure production Cloudinary storage with `CLOUDINARY_CLOUD_NAME` and either
   signed API credentials or an unsigned upload preset. Development uploads remain
   local under `backend/uploads/`.
-- The assistant uses local Ollama by default. To use Gemini, set
-  `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` in `backend/.env`; `GEMINI_MODEL`
-  defaults to `gemini-2.5-flash`. Gemini quotas and pricing depend on Google's
-  current account and service terms. Provider keys stay on the backend.
+- The assistant defaults to local Ollama when no provider is configured; the
+  example environment selects Gemini. Set `LLM_PROVIDER=gemini` and
+  `GEMINI_API_KEY` in `backend/.env`. Create a key in
+  [Google AI Studio](https://aistudio.google.com/apikey); free-tier model access
+  and rate limits depend on Google's current account and service terms.
+  The example uses `gemini-3.5-flash-lite`. Provider keys stay on the backend.
+  Missing credentials or provider failures are reported as unavailable (HTTP 502);
+  the assistant does not substitute canned FAQ replies. Check the backend's
+  `assistant_provider_failure` log event for the provider error status.
 - Product comments, reaction counts, and item rating summaries are pushed to other
   connected users over a one-time-ticket WebSocket while they browse Products.
   Uploaded audio (MP3, OGG, WAV, M4A, AAC, or WebM, up to 25 MB) is playable directly
@@ -124,6 +131,9 @@ server must remain running on the Mac.
 - Category suggestions use a small TensorFlow.js classifier trained locally in the
   browser, with whole-word keyword matching as a fallback. No listing text is sent
   to a model service for this prediction.
+- Playwright E2E tests cover sign-in, product browsing, listing creation, and map
+  location selection using mocked API responses. They run with `npm run test:e2e`;
+  the current CI workflow does not run this suite.
 - Public registration creates student accounts only. Provision administrators through
   a trusted operator workflow; never expose database credentials or promote accounts
   through a public endpoint.
@@ -143,8 +153,8 @@ server must remain running on the Mac.
   Crystal report. The existing PDF report is still generated with ReportLab; an
   actual `.rpt` report and SAP Crystal Reports SDK/runtime must be supplied
   separately.
-- Frontend end-to-end tests for login, browsing, and listing creation are not yet
-  implemented; current frontend tests cover utilities and the API client.
+- `npm test` covers frontend utilities and the API client. Playwright end-to-end
+  flows are implemented separately and can be run with `npm run test:e2e`.
 
 ## Copyright
 

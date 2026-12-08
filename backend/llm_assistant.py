@@ -2,28 +2,6 @@ import requests
 
 from settings import settings
 
-FAQ = [
-    (("sell", "list", "post", "upload"),
-     "To sell an item, open 'Sell an item', fill in the name, description, price, category and condition, then save. You can also pick a meetup location and add a YouTube link, and add a photo to your listing after saving."),
-    (("order", "buy", "purchase", "request"),
-     "Open a product and send a purchase request. The seller confirms it (the item is then reserved), you agree on a meetup date, and the seller marks it completed. Any signed-in student can review a product from its reviews section, even without buying it."),
-    (("verify", "verification", "code", "otp"),
-     "Go to 'Account & verification', choose email or phone and request a 6-digit code. It expires in 10 minutes, allows 5 attempts, and can be resent after 60 seconds."),
-    (("message", "chat", "contact"),
-     "Use 'Messages' to chat with a buyer or seller in real time."),
-    (("report", "scam", "fake"),
-     "Use the report option on a product. Admins review reports in the moderation queue."),
-]
-DEFAULT_REPLY = "I can help with selling an item, placing an order, verifying your account, or messaging. Try asking about one of these."
-
-
-def fallback_reply(prompt: str):
-    text = prompt.split("Student:")[-1].lower()
-    for keywords, answer in FAQ:
-        if any(keyword in text for keyword in keywords):
-            return {"reply": answer, "model": "rule-based-fallback"}
-    return {"reply": DEFAULT_REPLY, "model": "rule-based-fallback"}
-
 
 class LLMAssistant:
     def __init__(self, api_key: str = None, model: str = None, provider: str = None, base_url: str = None):
@@ -42,19 +20,13 @@ class LLMAssistant:
         return bool(self.api_key) if self.provider in {"openai", "gemini"} else True
 
     def ask(self, prompt: str):
-        try:
-            result = self._ask_provider(prompt)
-        except (requests.RequestException, RuntimeError):
-            return fallback_reply(prompt)
-        if result.get("model") == "rule-based-fallback":
-            return fallback_reply(prompt)
-        return result
+        return self._ask_provider(prompt)
 
     def _ask_provider(self, prompt: str):
         if self.provider == "openai" and not self.api_key:
-            return {"reply": "OpenAI is not configured.", "model": "rule-based-fallback"}
+            raise RuntimeError("OpenAI is not configured.")
         if self.provider == "gemini" and not self.api_key:
-            return {"reply": "Gemini is not configured.", "model": "rule-based-fallback"}
+            raise RuntimeError("Gemini is not configured.")
 
         if self.provider == "ollama":
             response = requests.post(
@@ -67,7 +39,7 @@ class LLMAssistant:
                 timeout=(3, 120),
             )
             if response.status_code >= 400:
-                raise RuntimeError(f"Ollama request failed: {response.text}")
+                raise RuntimeError(f"Ollama request failed with HTTP {response.status_code}.")
             payload = response.json()
             reply = payload.get("message", {}).get("content")
             if not reply:
@@ -88,7 +60,7 @@ class LLMAssistant:
                 timeout=(3, 60),
             )
             if response.status_code >= 400:
-                raise RuntimeError("Gemini request failed.")
+                raise RuntimeError(f"Gemini request failed with HTTP {response.status_code}.")
             payload = response.json()
             candidates = payload.get("candidates")
             if not isinstance(candidates, list) or not candidates:
@@ -123,7 +95,7 @@ class LLMAssistant:
         )
 
         if response.status_code >= 400:
-            raise RuntimeError(f"LLM request failed: {response.text}")
+            raise RuntimeError(f"LLM request failed with HTTP {response.status_code}.")
 
         payload = response.json()
         reply = payload["choices"][0]["message"]["content"]

@@ -1,5 +1,7 @@
 from unittest.mock import MagicMock
 
+import pytest
+
 from llm_assistant import LLMAssistant
 
 
@@ -24,10 +26,24 @@ def test_gemini_provider_uses_configured_api_key_and_model(monkeypatch):
     assert post.call_args.kwargs["json"]["contents"] == [{"parts": [{"text": "Where can I browse?"}]}]
 
 
-def test_gemini_provider_uses_rule_fallback_when_key_is_missing(monkeypatch):
+def test_gemini_provider_reports_missing_key_instead_of_returning_fallback(monkeypatch):
     monkeypatch.setattr("llm_assistant.settings.GEMINI_API_KEY", None)
 
     assistant = LLMAssistant(provider="gemini")
 
     assert not assistant.is_available()
-    assert assistant.ask("How do I sell a book?")["model"] == "rule-based-fallback"
+    with pytest.raises(RuntimeError, match="Gemini is not configured"):
+        assistant.ask("How do I sell a book?")
+
+
+def test_gemini_provider_failure_does_not_return_canned_fallback(monkeypatch):
+    monkeypatch.setattr("llm_assistant.settings.GEMINI_API_KEY", "test-gemini-key")
+    response = MagicMock()
+    response.status_code = 429
+    post = MagicMock(return_value=response)
+    monkeypatch.setattr("llm_assistant.requests.post", post)
+
+    assistant = LLMAssistant(provider="gemini")
+
+    with pytest.raises(RuntimeError, match="Gemini request failed with HTTP 429"):
+        assistant.ask("How do I sell a book?")

@@ -50,7 +50,7 @@ The main browser UI is the shared application in `frontend/src/WorkspaceApp.jsx`
 | File | What it contains |
 |---|---|
 | [`.github/copilot-instructions.md`](../.github/copilot-instructions.md) | Persistent project overview and working, testing, security, and database-change rules for coding assistants. |
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | GitHub Actions jobs for backend Ruff/pytest checks and frontend install/lint/build checks. |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | GitHub Actions jobs for backend Ruff/pytest checks and frontend install/lint/Node-test/build checks. |
 
 ### `.vscode/`
 
@@ -68,7 +68,7 @@ The main browser UI is the shared application in `frontend/src/WorkspaceApp.jsx`
 | `backend/.env` | Local-only environment configuration. It is intentionally not included in this guide; do not share or commit it. |
 | [`backend/database.py`](../backend/database.py) | Creates psycopg2 PostgreSQL connections using the application settings. |
 | [`backend/graph_schema.py`](../backend/graph_schema.py) | Graphene GraphQL schema, including the greeting and item query. |
-| [`backend/llm_assistant.py`](../backend/llm_assistant.py) | Marketplace assistant provider calls and rule-based fallback replies. |
+| [`backend/llm_assistant.py`](../backend/llm_assistant.py) | Marketplace assistant provider calls; missing configuration and provider failures are surfaced to the API rather than replaced with canned replies. |
 | [`backend/ml_model.py`](../backend/ml_model.py) | Lightweight keyword-based category prediction helper. |
 | [`backend/generate_report.py`](../backend/generate_report.py) | Collects marketplace aggregates and builds an in-memory PDF report. |
 | [`backend/verification_delivery.py`](../backend/verification_delivery.py) | Email/SMS delivery abstraction for verification codes, with SMTP, Resend, Twilio, and development behavior. |
@@ -96,6 +96,12 @@ The main browser UI is the shared application in `frontend/src/WorkspaceApp.jsx`
 | [`backend/tests/test_marketplace_verification_gates.py`](../backend/tests/test_marketplace_verification_gates.py) | Verified-contact requirements for listing and ordering actions. |
 | [`backend/tests/test_marketplace_video.py`](../backend/tests/test_marketplace_video.py) | YouTube URL validation and listing video output. |
 | [`backend/tests/test_marketplace_assistant.py`](../backend/tests/test_marketplace_assistant.py) | Assistant provider selection, response behavior, blank prompts, and upstream failures. |
+| [`backend/tests/test_gemini_assistant.py`](../backend/tests/test_gemini_assistant.py) | Gemini request/response handling and explicit missing-key/provider-failure behavior. |
+| [`backend/tests/test_marketplace_audio.py`](../backend/tests/test_marketplace_audio.py) | Audio upload and marketplace audio handling. |
+| [`backend/tests/test_profile_picture.py`](../backend/tests/test_profile_picture.py) | Profile-picture upload and profile image behavior. |
+| [`backend/tests/test_auth_sessions.py`](../backend/tests/test_auth_sessions.py) | Cookie sessions, refresh-token rotation, revocation, and CSRF behavior. |
+| [`backend/tests/test_migrations.py`](../backend/tests/test_migrations.py) | Migration runner behavior and migration integrity. |
+| [`backend/tests/test_crystal_report_export.py`](../backend/tests/test_crystal_report_export.py) | Crystal-compatible report data export and PDF report behavior. |
 | [`backend/tests/test_ml_category_predictor.py`](../backend/tests/test_ml_category_predictor.py) | Keyword-based category prediction and whole-word matching. |
 
 ### `database/`
@@ -110,6 +116,9 @@ The main browser UI is the shared application in `frontend/src/WorkspaceApp.jsx`
 | [`database/migrations/003_order_meetup_date.sql`](../database/migrations/003_order_meetup_date.sql) | Adds the order meetup-date column. |
 | [`database/migrations/004_user_posting_bans.sql`](../database/migrations/004_user_posting_bans.sql) | Adds student posting-ban fields to users. |
 | [`database/migrations/005_message_visibility.sql`](../database/migrations/005_message_visibility.sql) | Adds per-user hidden-message records. |
+| [`database/migrations/006_item_media_order_unique.sql`](../database/migrations/006_item_media_order_unique.sql) | Resequences existing item media and enforces unique ordering per item. |
+| [`database/migrations/007_user_session_admin.sql`](../database/migrations/007_user_session_admin.sql) | Adds the administrator-session marker to user sessions. |
+| [`database/migrations/008_profile_image_url.sql`](../database/migrations/008_profile_image_url.sql) | Adds the profile image URL to users. |
 
 ### `docs/`
 
@@ -134,7 +143,7 @@ The main browser UI is the shared application in `frontend/src/WorkspaceApp.jsx`
 | [`frontend/src/Workspace.css`](../frontend/src/Workspace.css) | Main application visual system and component/page styling, including Bengali-friendly font fallbacks. |
 | [`frontend/src/index.css`](../frontend/src/index.css) | Base Tailwind import and global element styles. |
 | [`frontend/src/translations.js`](../frontend/src/translations.js) | English/Bengali text translations and notification-specific translation helpers. |
-| [`frontend/src/categorySuggestion.js`](../frontend/src/categorySuggestion.js) | Client-side rule-based product category suggestions. |
+| [`frontend/src/categorySuggestion.js`](../frontend/src/categorySuggestion.js) | Browser-side TensorFlow.js category classifier with a whole-word keyword fallback. |
 | [`frontend/src/locationUtils.js`](../frontend/src/locationUtils.js) | Builds map search and embed URLs from location data. |
 | [`frontend/src/commentUtils.js`](../frontend/src/commentUtils.js) | Deduplicates/merges comment lists. |
 | [`frontend/src/youtube.js`](../frontend/src/youtube.js) | Validates YouTube URLs and constructs privacy-enhanced embed URLs. |
@@ -143,6 +152,9 @@ The main browser UI is the shared application in `frontend/src/WorkspaceApp.jsx`
 | [`frontend/src/commentUtils.test.js`](../frontend/src/commentUtils.test.js) | Tests comment-list merge/deduplication behavior. |
 | [`frontend/src/locationUtils.test.js`](../frontend/src/locationUtils.test.js) | Tests location map-query and URL helpers. |
 | [`frontend/src/youtube.test.js`](../frontend/src/youtube.test.js) | Tests accepted and rejected YouTube URL handling. |
+| [`frontend/src/api.test.js`](../frontend/src/api.test.js) | Tests shared API-client behavior. |
+| [`frontend/e2e/marketplace.spec.js`](../frontend/e2e/marketplace.spec.js) | Playwright sign-in, browsing, listing-creation, and map-location flows using mocked APIs. |
+| [`frontend/playwright.config.js`](../frontend/playwright.config.js) | Playwright browser project, development server, and E2E test configuration. |
 | [`frontend/public/cxm.svg`](../frontend/public/cxm.svg) | Campus X Mart favicon/brand mark used by the HTML shell. |
 
 #### `frontend/android/`
@@ -192,12 +204,16 @@ For environment variable names and placeholders, see [`backend/.env.example`](..
 
 - `../backend/main.py` is currently the central API module rather than a router/service package structure.
 - `../frontend/src/WorkspaceApp.jsx` is the current large shared UI module; several utility files keep smaller domain-specific behaviors separate.
-- `../frontend/.env.local` can set `VITE_API_URL` to the Mac's LAN address for phone
-  browser or Capacitor testing. The backend must use `--host 0.0.0.0` and allow the
-  matching frontend origin in `CORS_ORIGINS`.
+- For phone-browser testing through the Vite proxy, leave `VITE_API_URL` empty and
+  expose the Vite server on `0.0.0.0`; the API can remain on loopback. Direct API
+  access or Capacitor builds can set `VITE_API_URL` to the Mac's LAN API address;
+  direct browser calls also need the API exposed on `0.0.0.0` and the frontend
+  origin in `CORS_ORIGINS`.
 - The Android wrapper requires JDK 21 and an Android SDK. It connects to the Mac
   backend over the local network and is not an offline application.
-- TensorFlow Lite and Crystal Reports are not part of the current implementation;
-  category suggestions use a keyword classifier and reports use in-memory PDFs/SQL.
+- TensorFlow Lite and Crystal Reports are not part of the current implementation.
+  The listing form uses a TensorFlow.js browser model with keyword fallback; the
+  separate Python category utility is keyword-only. Reports use in-memory PDFs and
+  SQL/XML data export.
 - `../database/schema.sql` is the canonical baseline schema. Apply numbered SQL migrations to existing databases rather than rerunning the baseline schema.
 - Generated/install directories such as `frontend/node_modules/`, `frontend/dist/`, Python caches, and local virtual environments are not source inventory.
