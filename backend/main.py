@@ -707,6 +707,13 @@ def register_user(request: Request, payload: RegistrationRequest):
                 (payload.username, payload.full_name.strip(), payload.email, payload.phone, hash_password(payload.password)),
             )
             user = cursor.fetchone()
+            notify_admins(
+                cursor,
+                "USER",
+                "New user registered",
+                f"{payload.full_name.strip()} registered an account.",
+                "/admin/users",
+            )
         finally:
             cursor.close()
         connection.commit()
@@ -2581,6 +2588,59 @@ def update_admin_report(report_id: int, payload: ReportStatusRequest, user: dict
     finally:
         connection.close()
     return {"report": report}
+
+
+@app.get("/api/admin/users")
+def list_admin_users(
+    q: Optional[str] = Query(default=None, max_length=150),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: dict = Depends(require_admin),
+):
+    query = q.strip() if q else ""
+    where_clause = (
+        """ WHERE POSITION(LOWER(%s) IN LOWER(username)) > 0
+                  OR POSITION(LOWER(%s) IN LOWER(full_name)) > 0
+                  OR POSITION(LOWER(%s) IN LOWER(email)) > 0"""
+        if query
+        else ""
+    )
+    parameters = [query, query, query] if query else []
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(f"SELECT COUNT(*) FROM users{where_clause}", parameters)
+            total_count = cursor.fetchone()[0]
+            cursor.execute(
+                f"""SELECT user_id, username, full_name, email, phone, role,
+                           email_verified, phone_verified, created_at, posting_banned
+                    FROM users{where_clause}
+                    ORDER BY created_at DESC, user_id DESC LIMIT %s OFFSET %s""",
+                (*parameters, limit, offset),
+            )
+            rows = cursor.fetchall()
+    finally:
+        connection.close()
+    return {
+        "users": [
+            {
+                "user_id": row[0],
+                "username": row[1],
+                "full_name": row[2],
+                "email": row[3],
+                "phone": row[4],
+                "role": row[5],
+                "email_verified": row[6],
+                "phone_verified": row[7],
+                "created_at": row[8],
+                "posting_banned": row[9],
+            }
+            for row in rows
+        ],
+        "total_count": total_count,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @app.get("/api/admin/users/search")
