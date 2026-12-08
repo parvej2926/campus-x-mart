@@ -87,6 +87,7 @@ def make_user(client):
         )
         assert response.status_code == 201, response.text
         user = response.json()["user"]
+        client.cookies.clear()
         if role != "STUDENT" or verified:
             connection = get_connection()
             try:

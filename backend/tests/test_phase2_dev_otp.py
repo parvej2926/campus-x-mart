@@ -40,6 +40,11 @@ class FakeCursor:
     def fetchone(self):
         return self.result_rows.pop(0) if self.result_rows else None
 
+    def fetchall(self):
+        rows = self.result_rows
+        self.result_rows = []
+        return rows
+
     def close(self):
         return None
 

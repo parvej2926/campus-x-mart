@@ -49,6 +49,8 @@ def test_assistant_reports_upstream_failure_without_leaking_provider_error(clien
     user = make_user(verified=True)
 
     class FailingAssistant:
+        provider = "test"
+
         def ask(self, prompt):
             raise RuntimeError("provider response contained private details")
 
